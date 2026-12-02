@@ -16,16 +16,16 @@ Audit fait par lecture du code (front, backend Go, CI/K8s). Le front n'a **pas p
 
 ## 2. Le plan
 
-- Il n'y avait **qu'un plan 2D** (aucune 3D dans le code). Il restait 1 295 lignes de SVG dessinées à la main, des coordonnées en dur, un tracé en courbes de Bézier qui **traversait les gondoles**.
-- Désormais : la géométrie est une **donnée** (`src/data/store-layout.json`, 26 rayons), le rendu est une boucle générique, et le tracé est calculé par un routage sur grille (`src/data/routing.ts`) qui **suit les allées**. Vérifié hors navigateur : 0 chevauchement, tous les rayons accessibles, 0 collision entre dictionnaire et rayons.
-- **Plan de l'Intermarché de Gentilly : introuvable.** Une recherche web ne remonte aucun plan public (seulement adresses et horaires). Le plan fourni est un **magasin type** réaliste (entrée en bas à droite, primeur dès l'entrée, épicerie au centre, frais en fond de magasin, surgelés puis caisses en dernier). Pour coller au vrai magasin : repérer les rayons sur place et modifier `store-layout.json` (x, y, w, h, rang) — aucun code à toucher.
+- **V2 (d'après ton croquis)** : le plan reprend ton dessin avec les murs (1161×1280) : 33 rayons, entrée principale en bas à gauche, porte, murs hachurés, sol quadrillé. Le tracé est calculé par un routage sur grille (`src/data/routing.ts`) qui **suit les allées** et contourne rayons, murs et entrées. Vérifié hors navigateur : 0 chevauchement, tout est accessible.
+- **Lisibilité** : libellés agrandis et orientés dans le sens du rayon (avant : ~4 px sur mobile), rayons sans article estompés en mode guidé, pastilles d'étape dans l'allée, ratio du plan adapté au magasin.
+- **Dictionnaire par rayon** : ~3 200 termes (articles + marques) déduits rayon par rayon, sans doublon entre rayons ; chaque terme est routé vers son rayon (49 cas de contrôle OK, identiques côté Go et côté front).
+- Hypothèses à confirmer sur place : surgelés répartis en deux meubles (salé / sucré-glaces), pas de poissonnerie (poisson frais → rayon « fourre-tout »), yaourts avec le beurre et la crème, œufs dans la rangée pain/biscottes. Pour corriger : `store-layout.json` ou `dictionary.json`, sans toucher au code.
 
 ## 3. Ce qui reste à faire (par priorité)
 
 1. **API REST sans authentification.** Seuls `/sse` et `/messages` (MCP) exigent la clé. `GET/POST/DELETE /api/items`, `/api/learn-aisle` sont ouverts à quiconque connaît l'URL : lecture/suppression de la liste, et **pollution de l'apprentissage**. À protéger (token, ou au minimum Traefik BasicAuth/Cloudflare Access).
-2. **Deux sources de vérité pour la catégorisation.** `DetectCategory` en Go (`internal/db/db.go`) est un `switch` premier-match avec ~100 mots : « lait de coco » → Produits Frais, « thon » (même en boîte) → Boucherie & Poisson. Recommandation : que le backend lise `dictionary.json` (`//go:embed`, fichier partagé à la racine) ou arrêter de deviner la catégorie côté serveur.
+2. **Catégorie côté serveur.** Le parcours MCP utilise désormais le même plan et dictionnaire que le front (copie embarquée `internal/mcp/data/`, test de synchronisation). Reste `DetectCategory` (`internal/db/db.go`) : un `switch` premier-match de ~100 mots (« lait de coco » → Produits Frais). À remplacer par le dictionnaire.
 3. **Aucun test.** La CI ne fait que `npm run build`. Ajouter vitest sur `classifyName` (le script de contrôle de cet audit a servi de base : 56/57 cas, le dernier — une faute de frappe — est géré par la tolérance du front).
 4. **PWA incomplète.** Un `manifest.json` mais pas de service worker : pas de mode hors-ligne en magasin (réseau souvent mauvais). À ajouter (vite-plugin-pwa).
 5. **UX.** Le formulaire d'ajout propose une « catégorie » qui n'intervient que si le dictionnaire ne reconnaît pas l'article ; envisager de la supprimer et d'afficher à la place le rayon détecté sous le champ pendant la saisie. Le champ notes n'est pas exposé.
 6. **Hygiène.** `install.cmd` (script d'installation de Claude Code) traîne à la racine, non suivi par git : à supprimer ou ignorer.
-7. Les descriptions des outils MCP (`internal/mcp/server.go`) listent des ids de rayons en dur ; elles doivent suivre `store-layout.json` (ids conservés, `poisson` et `boissons` à ajouter).

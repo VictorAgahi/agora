@@ -40,7 +40,7 @@ type GetAisleCorrectionsLogArgs struct {
 
 type LearnAislePlacementArgs struct {
 	ItemName      string `json:"item_name" jsonschema:"required,description=The item or product keyword to learn (e.g., 'crème fraîche liquide', 'pain de mie', 'haricots verts')"`
-	AisleID       string `json:"aisle_id" jsonschema:"required,description=The target supermarket aisle ID (e.g., 'creme-liquide', 'pain-sec', 'surgeles', 'fruits-legumes', 'epicerie-conserves')"`
+	AisleID       string `json:"aisle_id" jsonschema:"required,description=The target supermarket aisle ID (e.g., 'creme-solide', 'pain-sec', 'surgeles', 'surgeles-2', 'legumes', 'epicerie-conserves' — see Agora's store plan; legacy ids are redirected)"`
 	PreviousAisle string `json:"previous_aisle,omitempty" jsonschema:"description=The previous or default aisle ID before correction"`
 	Reason        string `json:"reason,omitempty" jsonschema:"description=Explanation of why this aisle is the correct one (e.g., 'Noticed during post-shopping review that liquid cream is near bechamel at top of central aisle')"`
 }
@@ -140,7 +140,7 @@ func (s *Server) registerTools() {
 	// Tool 5: get_optimized_shopping_route
 	s.mcpServer.AddTool(
 		mcp.NewTool("get_optimized_shopping_route",
-			mcp.WithDescription("Get the step-by-step optimal shopping route through the physical supermarket from entrance to checkouts. Automatically groups items by aisle in order (Fruits & Légumes -> Boulangerie -> Épicerie -> Frais -> Surgelés en dernier -> Caisses), minimizing walking distance and preserving the cold chain."),
+			mcp.WithDescription("Get the step-by-step optimal shopping route through the physical supermarket from entrance to checkouts. Automatically groups items by aisle in order (Fruits & Légumes -> Boulangerie -> Boissons -> Épicerie -> Hygiène -> Boucherie/Frais -> Surgelés -> Caisses, following the real walking order of the store plan), minimizing walking distance and preserving the cold chain."),
 			mcp.WithInputSchema[GetOptimizedRouteArgs](),
 		),
 		s.handleGetOptimizedRoute,

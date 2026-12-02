@@ -15,10 +15,14 @@ export interface Rect {
 }
 
 const CELL = 10;
-const N = 100;
 const TURN_COST = 3;
-// murs extérieurs du magasin
-const WALL = { x1: 30, y1: 30, x2: 970, y2: 960 };
+
+export interface RouterOptions {
+  width: number;
+  height: number;
+  /** zone où l'on peut marcher (le reste est dehors) */
+  walkable: { x1: number; y1: number; x2: number; y2: number };
+}
 
 const DIRS: Array<[number, number]> = [
   [1, 0],
@@ -65,37 +69,40 @@ class MinHeap {
   }
 }
 
-export function createRouter(obstacles: Rect[]) {
-  const blocked = new Uint8Array(N * N);
-  for (let cy = 0; cy < N; cy++) {
-    for (let cx = 0; cx < N; cx++) {
+export function createRouter(obstacles: Rect[], opts: RouterOptions) {
+  const NX = Math.ceil(opts.width / CELL);
+  const NY = Math.ceil(opts.height / CELL);
+  const WALL = opts.walkable;
+  const blocked = new Uint8Array(NX * NY);
+  for (let cy = 0; cy < NY; cy++) {
+    for (let cx = 0; cx < NX; cx++) {
       const px = cx * CELL + CELL / 2;
       const py = cy * CELL + CELL / 2;
       let b = px < WALL.x1 || px > WALL.x2 || py < WALL.y1 || py > WALL.y2;
       if (!b) {
         b = obstacles.some((r) => px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height);
       }
-      blocked[cy * N + cx] = b ? 1 : 0;
+      blocked[cy * NX + cx] = b ? 1 : 0;
     }
   }
 
   const toCell = (p: Point) => ({
-    cx: Math.max(0, Math.min(N - 1, Math.floor(p.x / CELL))),
-    cy: Math.max(0, Math.min(N - 1, Math.floor(p.y / CELL))),
+    cx: Math.max(0, Math.min(NX - 1, Math.floor(p.x / CELL))),
+    cy: Math.max(0, Math.min(NY - 1, Math.floor(p.y / CELL))),
   });
   const center = (cx: number, cy: number): Point => ({ x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2 });
 
   /** Case libre la plus proche (anneaux croissants). */
   function snap(p: Point): Point {
     const { cx, cy } = toCell(p);
-    for (let r = 0; r < N; r++) {
+    for (let r = 0; r < Math.max(NX, NY); r++) {
       let best: { cx: number; cy: number; d: number } | null = null;
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const x = cx + dx;
           const y = cy + dy;
-          if (x < 0 || y < 0 || x >= N || y >= N || blocked[y * N + x]) continue;
+          if (x < 0 || y < 0 || x >= NX || y >= NY || blocked[y * NX + x]) continue;
           const d = dx * dx + dy * dy;
           if (!best || d < best.d) best = { cx: x, cy: y, d };
         }
@@ -114,11 +121,11 @@ export function createRouter(obstacles: Rect[]) {
 
     const s = toCell(snap(a));
     const t = toCell(snap(b));
-    const start = s.cy * N + s.cx;
-    const goal = t.cy * N + t.cx;
+    const start = s.cy * NX + s.cx;
+    const goal = t.cy * NX + t.cx;
     // état = cellule * 5 + direction (4 = aucune)
-    const dist = new Float64Array(N * N * 5).fill(Infinity);
-    const prev = new Int32Array(N * N * 5).fill(-1);
+    const dist = new Float64Array(NX * NY * 5).fill(Infinity);
+    const prev = new Int32Array(NX * NY * 5).fill(-1);
     const heap = new MinHeap();
     dist[start * 5 + 4] = 0;
     heap.push(0, start * 5 + 4);
@@ -133,13 +140,13 @@ export function createRouter(obstacles: Rect[]) {
         endState = state;
         break;
       }
-      const cx = cell % N;
-      const cy = Math.floor(cell / N);
+      const cx = cell % NX;
+      const cy = Math.floor(cell / NX);
       for (let d = 0; d < 4; d++) {
         const nx = cx + DIRS[d][0];
         const ny = cy + DIRS[d][1];
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const ncell = ny * N + nx;
+        if (nx < 0 || ny < 0 || nx >= NX || ny >= NY) continue;
+        const ncell = ny * NX + nx;
         if (blocked[ncell]) continue;
         const nc = cost + 1 + (dir !== 4 && dir !== d ? TURN_COST : 0);
         const ns = ncell * 5 + d;
@@ -158,7 +165,7 @@ export function createRouter(obstacles: Rect[]) {
       const cells: Point[] = [];
       for (let st = endState; st !== -1; st = prev[st]) {
         const cell = Math.floor(st / 5);
-        cells.push(center(cell % N, Math.floor(cell / N)));
+        cells.push(center(cell % NX, Math.floor(cell / NX)));
       }
       cells.reverse();
       // supprime les points alignés
@@ -183,7 +190,7 @@ export function createRouter(obstacles: Rect[]) {
     return out;
   }
 
-  return { snap, route, isBlocked: (p: Point) => blocked[toCell(p).cy * N + toCell(p).cx] === 1 };
+  return { snap, route, isBlocked: (p: Point) => blocked[toCell(p).cy * NX + toCell(p).cx] === 1 };
 }
 
 /** Polyligne → chemin SVG avec angles arrondis. */

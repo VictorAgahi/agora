@@ -26,9 +26,12 @@ import {
   computeRoutePath,
   detectAisle,
   OptimizedRouteStep,
+  STORE_H,
+  STORE_W,
   learnItemAisle,
 } from '../utils/storeMapData';
 import { roundedPath } from '../data/routing';
+import { StoreMapSvg } from './StoreMapSvg';
 import { normalize } from '../data/dictionary';
 import { triggerHaptic, playPopSound } from '../utils/feedback';
 
@@ -47,9 +50,9 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [, setForceRender] = useState(0);
 
-  // Zoom & ViewBox State (Base: 0 0 1000 1000)
+  // Zoom & ViewBox State (base : tout le plan, STORE_W × STORE_H)
   const [zoomLevel, setZoomLevel] = useState<number>(1);
-  const [focusCenter, setFocusCenter] = useState<{ x: number; y: number }>({ x: 500, y: 500 });
+  const [focusCenter, setFocusCenter] = useState<{ x: number; y: number }>({ x: STORE_W / 2, y: STORE_H / 2 });
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
@@ -100,10 +103,10 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
   // Compute responsive dynamic SVG ViewBox
   const computedViewBox = useMemo(() => {
     if (zoomLevel <= 1) {
-      return '0 0 1000 1000';
+      return `0 0 ${STORE_W} ${STORE_H}`;
     }
-    const baseW = 1000;
-    const baseH = 1000;
+    const baseW = STORE_W;
+    const baseH = STORE_H;
     const w = baseW / zoomLevel;
     const h = baseH / zoomLevel;
 
@@ -118,7 +121,7 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
   const handleResetView = () => {
     triggerHaptic(15);
     setZoomLevel(1);
-    setFocusCenter({ x: 500, y: 500 });
+    setFocusCenter({ x: STORE_W / 2, y: STORE_H / 2 });
   };
 
   // Zoom In
@@ -132,7 +135,7 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
     triggerHaptic(15);
     setZoomLevel((z) => {
       const next = Math.max(1, +(z - 0.4).toFixed(2));
-      if (next === 1) setFocusCenter({ x: 500, y: 500 });
+      if (next === 1) setFocusCenter({ x: STORE_W / 2, y: STORE_H / 2 });
       return next;
     });
   };
@@ -148,14 +151,14 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
     if (!isDragging || zoomLevel <= 1) return;
     const rect = mapContainerRef.current?.getBoundingClientRect();
     const widthPx = rect?.width || 360;
-    const scale = (1000 / widthPx) / zoomLevel;
+    const scale = (STORE_W / widthPx) / zoomLevel;
     const dx = (e.clientX - dragStart.x) * scale;
     const dy = (e.clientY - dragStart.y) * scale;
 
     setDragStart({ x: e.clientX, y: e.clientY });
     setFocusCenter((c) => ({
-      x: Math.max(100, Math.min(900, c.x - dx)),
-      y: Math.max(100, Math.min(900, c.y - dy)),
+      x: Math.max(100, Math.min(STORE_W - 100, c.x - dx)),
+      y: Math.max(100, Math.min(STORE_H - 100, c.y - dy)),
     }));
   };
 
@@ -373,9 +376,10 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`relative w-full aspect-square bg-[#070a12] overflow-hidden select-none ${
+          className={`relative w-full bg-[#070a12] overflow-hidden select-none ${
             zoomLevel > 1 ? 'cursor-grab active:cursor-grabbing touch-none' : ''
           }`}
+          style={{ aspectRatio: `${STORE_W} / ${STORE_H}` }}
         >
           {/* Floating Map Controls Toolbar inside canvas */}
           <div className="absolute bottom-3 right-3 z-10 flex flex-col bg-zinc-900/90 backdrop-blur-md border border-zinc-700/80 rounded-2xl p-1 shadow-2xl space-y-1">
@@ -409,210 +413,20 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
             )}
           </div>
 
-          <svg
+          <StoreMapSvg
             viewBox={computedViewBox}
-            className="w-full h-full block select-none"
-            preserveAspectRatio="xMidYMid meet"
-          >
-            <defs>
-              <pattern id="floorGrid" width="20" height="20" patternUnits="userSpaceOnUse">
-                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#111a2b" strokeWidth="0.7" />
-              </pattern>
-              <filter id="routeGlow" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            {/* Sol + murs */}
-            <rect width="1000" height="1000" fill="#070a12" />
-            <rect x="30" y="30" width="940" height="930" rx="14" fill="url(#floorGrid)" stroke="#334155" strokeWidth="3" />
-
-            {/* Entrée */}
-            <g pointerEvents="none">
-              <rect x="640" y="954" width="120" height="12" rx="3" fill="#3b82f6" />
-              <text x="700" y="944" fill="#60a5fa" fontSize="11" fontWeight="800" textAnchor="middle" letterSpacing="1.5">
-                ▲ ENTRÉE
-              </text>
-            </g>
-
-            {/* Rayons */}
-            {STORE_AISLES.map((aisle) => {
-              const step = stepByAisleId.get(aisle.id);
-              const hasItems = !!step && step.items.length > 0;
-              const done = hasItems && step.allCompleted;
-              const isSelected = selectedAisle?.id === aisle.id;
-              const isCurrent = currentStep?.aisle.id === aisle.id && !done;
-              const isDimmed = viewMode === 'guided' && !hasItems && !isSelected;
-              const isSearched = searchedAisleIds ? searchedAisleIds.has(aisle.id) : false;
-              const vertical = aisle.height > aisle.width * 1.4;
-              const cx = aisle.x + aisle.width / 2;
-              const cy = aisle.y + aisle.height / 2;
-              const label = `${aisle.emoji} ${aisle.shortLabel}`;
-              const avail = (vertical ? aisle.height : aisle.width) - 12;
-              const fontSize = Math.min(13, avail / (label.length * 0.6));
-              const showText = fontSize >= 8.5;
-              const isCheckout = aisle.id === 'caisses';
-
-              return (
-                <g
-                  key={aisle.id}
-                  onClick={() => {
-                    triggerHaptic(20);
-                    setSelectedAisleId(aisle.id);
-                  }}
-                  className="cursor-pointer"
-                  opacity={isDimmed && !isSearched ? 0.4 : 1}
-                >
-                  {(isSelected || isSearched || isCurrent) && (
-                    <rect
-                      x={aisle.x - 4}
-                      y={aisle.y - 4}
-                      width={aisle.width + 8}
-                      height={aisle.height + 8}
-                      rx={9}
-                      fill="none"
-                      stroke={isSelected ? '#ffffff' : '#34d399'}
-                      strokeWidth="2.5"
-                      className={isSelected ? '' : 'animate-pulse'}
-                    />
-                  )}
-                  <rect
-                    x={aisle.x}
-                    y={aisle.y}
-                    width={aisle.width}
-                    height={aisle.height}
-                    rx={6}
-                    fill={aisle.accent}
-                    fillOpacity={isDimmed ? 0.06 : done ? 0.1 : 0.26}
-                    stroke={aisle.accent}
-                    strokeOpacity={isDimmed ? 0.35 : 0.9}
-                    strokeWidth="1.5"
-                  />
-
-                  {/* modules de gondole */}
-                  {!isCheckout && (
-                    <g stroke={aisle.accent} strokeOpacity="0.22" strokeWidth="1" pointerEvents="none">
-                      {vertical
-                        ? Array.from({ length: Math.max(0, Math.floor(aisle.height / 50) - 1) }, (_, i) => (
-                            <line
-                              key={i}
-                              x1={aisle.x + 4}
-                              x2={aisle.x + aisle.width - 4}
-                              y1={aisle.y + (i + 1) * (aisle.height / Math.floor(aisle.height / 50))}
-                              y2={aisle.y + (i + 1) * (aisle.height / Math.floor(aisle.height / 50))}
-                            />
-                          ))
-                        : Array.from({ length: Math.max(0, Math.floor(aisle.width / 50) - 1) }, (_, i) => (
-                            <line
-                              key={i}
-                              y1={aisle.y + 4}
-                              y2={aisle.y + aisle.height - 4}
-                              x1={aisle.x + (i + 1) * (aisle.width / Math.floor(aisle.width / 50))}
-                              x2={aisle.x + (i + 1) * (aisle.width / Math.floor(aisle.width / 50))}
-                            />
-                          ))}
-                    </g>
-                  )}
-
-                  {/* lignes de caisses */}
-                  {isCheckout &&
-                    Array.from({ length: 6 }, (_, i) => (
-                      <rect
-                        key={i}
-                        x={aisle.x + 14 + i * 60}
-                        y={aisle.y + 8}
-                        width="44"
-                        height="14"
-                        rx="3"
-                        fill="#0f172a"
-                        stroke="#475569"
-                        pointerEvents="none"
-                      />
-                    ))}
-
-                  {/* étiquette */}
-                  {showText && (
-                    <text
-                      x={cx}
-                      y={isCheckout ? aisle.y + aisle.height - 12 : cy}
-                      transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined}
-                      fill={isDimmed ? '#64748b' : '#f1f5f9'}
-                      fontSize={fontSize}
-                      fontWeight="700"
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      pointerEvents="none"
-                    >
-                      {label}
-                    </text>
-                  )}
-                  {!showText && (
-                    <text x={cx} y={cy} fontSize="14" textAnchor="middle" dominantBaseline="central" pointerEvents="none">
-                      {aisle.emoji}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-
-            {/* Tracé dans les allées */}
-            {pathD && (
-              <g pointerEvents="none">
-                <path d={pathD} fill="none" stroke="#059669" strokeWidth="9" opacity="0.35" strokeLinejoin="round" strokeLinecap="round" filter="url(#routeGlow)" />
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke="#34d399"
-                  strokeWidth="3.5"
-                  strokeDasharray="12 10"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="animate-route-flow"
-                />
-              </g>
-            )}
-
-            {/* Pastilles d'étapes (dans l'allée, devant le rayon) */}
-            {routeSteps.map((step) => {
-              const isCurrent = currentStep?.aisle.id === step.aisle.id && !step.allCompleted;
-              return (
-                <g
-                  key={step.aisle.id}
-                  transform={`translate(${step.aisle.waypoint.x}, ${step.aisle.waypoint.y})`}
-                  pointerEvents="none"
-                >
-                  {isCurrent && <circle r="19" fill="#10b981" opacity="0.3" className="animate-ping" />}
-                  <circle
-                    r="12"
-                    fill={step.allCompleted ? '#10b981' : '#090d16'}
-                    stroke={step.allCompleted ? '#a7f3d0' : '#34d399'}
-                    strokeWidth="2.2"
-                  />
-                  <text y="0.5" fill={step.allCompleted ? '#052e16' : '#6ee7b7'} fontSize="12" fontWeight="900" textAnchor="middle" dominantBaseline="central">
-                    {step.allCompleted ? '✓' : step.stepNumber}
-                  </text>
-                </g>
-              );
-            })}
-
-            {/* Caddie sur l'étape en cours */}
-            {currentStep && !currentStep.allCompleted && (
-              <g
-                transform={`translate(${currentStep.aisle.waypoint.x}, ${currentStep.aisle.waypoint.y - 30})`}
-                className="animate-bounce"
-                pointerEvents="none"
-              >
-                <rect x="-14" y="-14" width="28" height="28" rx="9" fill="#10b981" stroke="#fff" strokeWidth="2" />
-                <text y="1" fontSize="15" textAnchor="middle" dominantBaseline="central">
-                  🛒
-                </text>
-              </g>
-            )}
-          </svg>
+            stepByAisleId={stepByAisleId}
+            routeSteps={routeSteps}
+            currentAisleId={currentStep?.aisle.id ?? null}
+            selectedAisleId={selectedAisle?.id ?? null}
+            dimEmpty={viewMode === 'guided'}
+            highlighted={searchedAisleIds}
+            pathD={pathD}
+            onSelect={(id) => {
+              triggerHaptic(20);
+              setSelectedAisleId(id);
+            }}
+          />
         </div>
       </div>
 

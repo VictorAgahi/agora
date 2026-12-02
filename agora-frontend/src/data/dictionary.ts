@@ -9,7 +9,7 @@
  *     ("pomme de terre" ≠ "pomme").
  *  3. Le terme le plus spécifique gagne (plus de mots, puis plus de lettres) :
  *     "lait de coco" → Cuisine du monde, "lait" → Frais.
- *  4. "surgelé"/"congelé"/"glace" forcent le rayon Surgelés (chaîne du froid), sauf "sucre glace".
+ *  4. "surgelé"/"congelé"/"glace" forcent un congélateur (salé ou sucré), sauf "sucre glace".
  *  5. En dernier recours : tolérance à 1-2 fautes de frappe sur les mots simples.
  */
 import raw from './dictionary.json';
@@ -17,8 +17,13 @@ import raw from './dictionary.json';
 const DICTIONARY = raw as Record<string, string[]>;
 
 const STOP_WORDS = new Set(['de', 'du', 'des', 'd', 'la', 'le', 'les', 'l', 'un', 'une', 'au', 'aux', 'a', 'en', 'et', 'pour']);
-const FROZEN_MARKERS = new Set(['surgele', 'congele']);
-const FROZEN_AISLE = 'surgeles';
+const FROZEN_MARKERS = new Set(['surgele', 'surgelee', 'congele', 'congelee']);
+/** Le magasin a deux meubles surgelés : salé/légumes/plats (1) et sucré/glaces (2). */
+const FROZEN_SALTY = 'surgeles';
+const FROZEN_SWEET = 'surgeles-2';
+const FROZEN_AISLES = new Set([FROZEN_SALTY, FROZEN_SWEET]);
+/** Un produit « surgelé » qui sinon irait dans ces rayons est rangé au congélateur sucré. */
+const SWEET_SOURCES = new Set(['fruits', 'boulangerie-fraiche', 'pain-sec', 'gateaux-gouter']);
 
 /** minuscules, sans accents/ponctuation, œ→oe, espaces simples. */
 export function normalize(text: string): string {
@@ -111,6 +116,26 @@ export interface DictionaryMatch {
 
 const cache = new Map<string, DictionaryMatch | null>();
 
+/** Terme le plus spécifique (plus de mots, puis plus de lettres) contenu dans le nom. */
+function bestEntry(tokens: string[]): Entry | null {
+  let best: Entry | null = null;
+  let bestScore = -1;
+  const seen = new Set<Entry>();
+  for (const tok of tokens) {
+    for (const e of BY_FIRST_TOKEN.get(tok) ?? []) {
+      if (seen.has(e)) continue;
+      seen.add(e);
+      if (!containsSequence(tokens, e.tokens)) continue;
+      const score = e.tokens.length * 100 + e.tokens.join('').length;
+      if (score > bestScore) {
+        best = e;
+        bestScore = score;
+      }
+    }
+  }
+  return best;
+}
+
 /** Classe un nom d'article dans un rayon via le dictionnaire. `null` si inconnu. */
 export function classifyName(name: string): DictionaryMatch | null {
   const tokens = tokenize(name);
@@ -120,46 +145,40 @@ export function classifyName(name: string): DictionaryMatch | null {
 
   let result: DictionaryMatch | null = null;
 
-  const frozenMarker =
-    tokens.find((t) => FROZEN_MARKERS.has(t)) ??
-    (tokens.includes('glace') && !tokens.includes('sucre') ? 'glace' : undefined); // "sucre glace" ≠ glace
-  if (frozenMarker) {
-    result = { aisleId: FROZEN_AISLE, term: frozenMarker, source: 'frozen' };
+  const frozenMarker = tokens.find((t) => FROZEN_MARKERS.has(t));
+  const iceCream = tokens.includes('glace') && !tokens.includes('sucre'); // "sucre glace" ≠ glace
+
+  const best = bestEntry(tokens);
+  if (iceCream) {
+    result = { aisleId: FROZEN_SWEET, term: 'glace', source: 'frozen' };
+  } else if (frozenMarker) {
+    // "surgelé" force le congélateur ; le rayon de base dit lequel (salé ou sucré)
+    const aisleId = !best
+      ? FROZEN_SALTY
+      : FROZEN_AISLES.has(best.aisleId)
+        ? best.aisleId
+        : SWEET_SOURCES.has(best.aisleId)
+          ? FROZEN_SWEET
+          : FROZEN_SALTY;
+    result = { aisleId, term: best?.term ?? frozenMarker, source: 'frozen' };
+  } else if (best) {
+    result = { aisleId: best.aisleId, term: best.term, source: 'dictionary' };
   } else {
-    let best: Entry | null = null;
-    let bestScore = -1;
-    const seen = new Set<Entry>();
+    // Tolérance aux fautes de frappe ("bannane", "yaourd", "cafee")
+    let bestDist = 99;
+    let fuzzy: Entry | null = null;
     for (const tok of tokens) {
-      for (const e of BY_FIRST_TOKEN.get(tok) ?? []) {
-        if (seen.has(e)) continue;
-        seen.add(e);
-        if (!containsSequence(tokens, e.tokens)) continue;
-        const score = e.tokens.length * 100 + e.tokens.join('').length;
-        if (score > bestScore) {
-          best = e;
-          bestScore = score;
+      if (tok.length < 5) continue;
+      const max = tok.length >= 9 ? 2 : 1;
+      for (const [vocab, entry] of SINGLE_TOKEN) {
+        const d = levenshtein(tok, vocab, max);
+        if (d <= max && d < bestDist) {
+          bestDist = d;
+          fuzzy = entry;
         }
       }
     }
-    if (best) {
-      result = { aisleId: best.aisleId, term: best.term, source: 'dictionary' };
-    } else {
-      // Tolérance aux fautes de frappe ("bannane", "yaourd", "cafee")
-      let bestDist = 99;
-      let fuzzy: Entry | null = null;
-      for (const tok of tokens) {
-        if (tok.length < 5) continue;
-        const max = tok.length >= 9 ? 2 : 1;
-        for (const [vocab, entry] of SINGLE_TOKEN) {
-          const d = levenshtein(tok, vocab, max);
-          if (d <= max && d < bestDist) {
-            bestDist = d;
-            fuzzy = entry;
-          }
-        }
-      }
-      if (fuzzy) result = { aisleId: fuzzy.aisleId, term: fuzzy.term, source: 'fuzzy' };
-    }
+    if (fuzzy) result = { aisleId: fuzzy.aisleId, term: fuzzy.term, source: 'fuzzy' };
   }
 
   cache.set(key, result);

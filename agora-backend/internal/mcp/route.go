@@ -1,15 +1,26 @@
 package mcp
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/victoragahi/agora/agora-backend/internal/models"
 )
 
+// Le plan et le dictionnaire sont les MÊMES fichiers que ceux du frontend
+// (agora-frontend/src/data/*.json) ; un test vérifie qu'ils restent identiques.
+//
+//go:embed data/store-layout.json
+var layoutJSON []byte
+
+//go:embed data/dictionary.json
+var dictionaryJSON []byte
+
+// AisleInfo décrit un rayon du magasin.
 type AisleInfo struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
@@ -18,270 +29,368 @@ type AisleInfo struct {
 	Keywords []string `json:"-"`
 }
 
-var StoreAisles = []AisleInfo{
-	{
-		ID:       "promo",
-		Name:     "Zone Promo",
-		Location: "Entrée face aux fruits",
-		Rank:     5,
-		Keywords: []string{"promo", "promotion", "catalogue"},
-	},
-	{
-		ID:       "fruits-legumes",
-		Name:     "Fruits & Légumes",
-		Location: "Entrée sur la gauche",
-		Rank:     10,
-		Keywords: []string{
-			"pomme", "poire", "banane", "tomate", "avocat", "salade", "oignon", "ail",
-			"carotte", "courgette", "poivron", "citron", "fruit", "legume", "légume",
-			"champignon", "patate", "pomme de terre", "fraise", "framboise", "melon",
-			"pasteque", "pastèque", "orange", "mandarine", "clementine", "raisin",
-			"peche", "pêche", "abricot", "kiwi", "mangue", "concombre", "epinard",
-			"échalote", "echalote", "poireau", "brocoli", "chou", "persil", "basilic",
-		},
-	},
-	{
-		ID:       "noix-cajou",
-		Name:     "Noix de cajou & Fruits secs",
-		Location: "Îlot devant les fruits & légumes",
-		Rank:     15,
-		Keywords: []string{"cajou", "amande", "pistache", "noisette", "noix", "fruit sec", "raisin sec", "cacahuete", "cacahuète", "graines"},
-	},
-	{
-		ID:       "boulangerie-fraiche",
-		Name:     "Pain & Boulangerie",
-		Location: "Entrée sur la droite",
-		Rank:     20,
-		Keywords: []string{"baguette", "pain artisanal", "croissant", "pain au chocolat", "chocolatine", "brioche", "chausson", "tourte", "boule de pain"},
-	},
-	{
-		ID:       "chips-apero",
-		Name:     "Chips, Apéro & Boissons",
-		Location: "Allée de droite (début)",
-		Rank:     30,
-		Keywords: []string{"chips", "pringles", "apero", "apéro", "doritos", "bretzel", "tortillas", "biere", "bière", "vin", "coca", "soda", "fanta", "jus", "eau"},
-	},
-	{
-		ID:       "cuisine-monde",
-		Name:     "Cuisine du monde (Mexicain, Asiatique...)",
-		Location: "Allée de droite (2ème rayon)",
-		Rank:     40,
-		Keywords: []string{"mexicain", "asiatique", "tacos", "fajitas", "sauce soja", "nouilles", "ramen", "curry", "coco", "wasabi", "nem", "sushi", "riz basmati"},
-	},
-	{
-		ID:       "epicerie-conserves",
-		Name:     "Épicerie (Pâtes, Sauces) & Conserves",
-		Location: "Allée de droite (milieu)",
-		Rank:     50,
-		Keywords: []string{
-			"pate", "pâtes", "pates", "spaghetti", "coquillettes", "penne", "sauce tomate",
-			"pesto", "bolognaise", "conserve", "thon", "mais", "maïs", "haricot", "lentilles",
-			"pois chiche", "concentre", "sardines", "ratatouille",
-		},
-	},
-	{
-		ID:       "farine-sucre",
-		Name:     "Farine, Sucre, Huiles & Épices",
-		Location: "Allée de droite (milieu-haut)",
-		Rank:     60,
-		Keywords: []string{"farine", "sucre", "levure", "huile", "vinaigre", "sel", "poivre", "epice", "épice", "chocolat noir", "vanille"},
-	},
-	{
-		ID:       "bio-oeufs",
-		Name:     "Bio & Œufs",
-		Location: "Allée de droite (haut)",
-		Rank:     70,
-		Keywords: []string{"oeuf", "oeufs", "œuf", "œufs", "bio", "galette riz", "tofu", "quinoa", "lait d avoine", "lait de soja"},
-	},
-	{
-		ID:       "pain-sec",
-		Name:     "Pain de mie & Biscottes",
-		Location: "Allée de droite (haut)",
-		Rank:     80,
-		Keywords: []string{"pain de mie", "biscottes", "cracotte", "toast", "muffin", "pain burger", "wasa"},
-	},
-	{
-		ID:       "cereales-cafe",
-		Name:     "Céréales, Café, Thé & Petit Déjeuner",
-		Location: "Allée de droite (avant-fond)",
-		Rank:     90,
-		Keywords: []string{"cereale", "céréales", "muesli", "granola", "cafe", "café", "the", "thé", "infusion", "confiture", "miel", "nutella", "chocolat chaud"},
-	},
-	{
-		ID:       "hygiene",
-		Name:     "Papier, Dentifrice, Entretien & Vaisselle",
-		Location: "Fond du magasin à droite",
-		Rank:     100,
-		Keywords: []string{
-			"papier toilette", "dentifrice", "vaisselle", "sopalin", "essuie-tout", "lessive",
-			"liquide vaisselle", "shampoing", "savon", "gel douche", "eponge", "éponge",
-			"sac poubelle", "javel", "nettoyant", "deodorant",
-		},
-	},
-	{
-		ID:       "fromages-frais",
-		Name:     "Fromages Frais",
-		Location: "Fond du magasin à gauche",
-		Rank:     110,
-		Keywords: []string{"fromage", "camembert", "comte", "comté", "chevre", "chèvre", "emmental", "parmesan", "mozzarella", "roquefort", "brie", "feta", "râpé"},
-	},
-	{
-		ID:       "creme-liquide",
-		Name:     "Crème fraîche liquide & Béchamel",
-		Location: "Allée centrale (haut)",
-		Rank:     120,
-		Keywords: []string{"creme liquide", "crème liquide", "bechamel", "béchamel", "fleurette"},
-	},
-	{
-		ID:       "pates-fraiches",
-		Name:     "Pâtes fraîches & Pâtes brisées",
-		Location: "Allée centrale (droite haut)",
-		Rank:     130,
-		Keywords: []string{"pates fraiches", "pâtes fraîches", "ravioli", "gnocchi", "pate brisee", "pâte brisée", "pate feuilletee", "pate a pizza"},
-	},
-	{
-		ID:       "viandes-rouge",
-		Name:     "Viandes rouges & Boucherie",
-		Location: "Allée centrale (gauche haut)",
-		Rank:     140,
-		Keywords: []string{
-			"viande", "viandes", "viande rouge", "viande hachee", "viande hachée",
-			"boeuf", "bœuf", "steak", "steaks", "hache", "haché", "veau", "porc",
-			"agneau", "cote de boeuf", "côte de boeuf", "bavette", "faux-filet",
-			"entrecote", "entrecôte", "bourguignon", "roti", "rôti", "carpaccio", "tartare",
-		},
-	},
-	{
-		ID:       "volailles",
-		Name:     "Volailles (Poulet, Dinde)",
-		Location: "Allée centrale (gauche milieu)",
-		Rank:     150,
-		Keywords: []string{
-			"volaille", "volailles", "poulet", "dinde", "canard", "escalope",
-			"blanc de poulet", "cuisse de poulet", "filet de poulet", "aiguillette", "magret",
-		},
-	},
-	{
-		ID:       "creme-solide",
-		Name:     "Crème fraîche solide en pot",
-		Location: "Allée centrale (gauche bas)",
-		Rank:     160,
-		Keywords: []string{"creme fraiche", "crème fraîche", "creme epaisse", "crème épaisse", "creme pot"},
-	},
-	{
-		ID:       "sandwich",
-		Name:     "Sandwichs & Snacking traiteur",
-		Location: "Allée centrale (gauche bas)",
-		Rank:     170,
-		Keywords: []string{"sandwich", "wrap", "snacking", "salade preparee"},
-	},
-	{
-		ID:       "jambon-lardons",
-		Name:     "Frais, Jambon, Lardons & Saucisses",
-		Location: "Allée centrale (droite bas)",
-		Rank:     180,
-		Keywords: []string{"jambon", "lardon", "lardons", "bacon", "saucisse", "knacki"},
-	},
-	{
-		ID:       "charcuterie-traiteur",
-		Name:     "Charcuterie, Traiteur & Plats cuisinés",
-		Location: "Îlot central gauche",
-		Rank:     190,
-		Keywords: []string{"traiteur", "plat cuisine", "quiche", "saucisson", "jambon sec", "rillettes", "saumon", "poisson", "crevettes"},
-	},
-	{
-		ID:       "yaourts",
-		Name:     "Frais & Yaourts (Grand mur)",
-		Location: "Grand mur frais sur toute la gauche",
-		Rank:     200,
-		Keywords: []string{
-			"yaourt", "yaourts", "yaourt nature", "yaourt grec", "fromage blanc",
-			"petits suisses", "beurre", "lait", "creme dessert", "danette", "compote",
-		},
-	},
-	{
-		ID:       "surgeles",
-		Name:     "Congélateur (Surgelés & Glaces)",
-		Location: "Bac central en haut (À PRENDRE EN DERNIER - Chaîne du froid)",
-		Rank:     250,
-		Keywords: []string{"surgele", "surgelé", "surgeles", "surgelés", "glace", "glaces", "frites", "pizza surgelee", "congelo", "picard"},
-	},
+const (
+	frozenSalty = "surgeles"
+	frozenSweet = "surgeles-2"
+)
+
+var zoneLabels = map[string]string{
+	"promo":       "Zone promos",
+	"primeur":     "Fruits & légumes",
+	"boulangerie": "Boulangerie",
+	"boissons":    "Boissons",
+	"epicerie":    "Épicerie",
+	"hygiene":     "Hygiène & maison",
+	"boucherie":   "Boucherie / charcuterie",
+	"frais":       "Produits frais",
+	"surgeles":    "Surgelés",
+	"caisses":     "Caisses",
 }
 
-func DetectAisleForItem(item models.Item) AisleInfo {
-	// 0. Explicit AisleID override if set on the item
-	if item.AisleID != "" {
-		for _, a := range StoreAisles {
-			if a.ID == item.AisleID {
-				return a
+var facingLabels = map[string]string{"N": "côté nord", "S": "côté sud", "E": "côté est", "W": "côté ouest"}
+
+// Anciens identifiants de rayon (base, apprentissages de Hermes) → rayon actuel.
+var aisleAliases = map[string]string{
+	"fruits-legumes":       "legumes",
+	"chips-apero":          "boissons",
+	"bio-oeufs":            "sauces-bio",
+	"charcuterie-traiteur": "jambon-lardons",
+	"creme-liquide":        "creme-solide",
+	"yaourts":              "creme-solide",
+	"poisson":              "fourre-tout",
+}
+
+var categoryFallback = map[string]string{
+	"Fruits & Légumes":    "legumes",
+	"Boulangerie":         "boulangerie-fraiche",
+	"Maison & Hygiène":    "entretien",
+	"Boissons":            "boissons",
+	"Boucherie & Poisson": "viandes-rouge",
+	"Produits Frais":      "creme-solide",
+}
+
+const defaultAisle = "epicerie-conserves"
+
+// StoreAisles : rayons du magasin (ordre du fichier de plan).
+var StoreAisles []AisleInfo
+
+type dictEntry struct {
+	aisleID string
+	tokens  []string
+}
+
+var (
+	dictEntries   []*dictEntry
+	byToken       = map[string][]*dictEntry{}
+	singleTokens  []string
+	singleByToken = map[string]*dictEntry{}
+	aisleIndex    = map[string]int{}
+)
+
+func init() {
+	var layout struct {
+		Aisles []struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Zone   string `json:"zone"`
+			Rank   int    `json:"rank"`
+			Facing string `json:"facing"`
+		} `json:"aisles"`
+	}
+	if err := json.Unmarshal(layoutJSON, &layout); err != nil {
+		panic("store-layout.json invalide: " + err.Error())
+	}
+	for i, a := range layout.Aisles {
+		StoreAisles = append(StoreAisles, AisleInfo{
+			ID:       a.ID,
+			Name:     a.Name,
+			Location: strings.TrimSpace(zoneLabels[a.Zone] + " — " + facingLabels[a.Facing]),
+			Rank:     a.Rank,
+		})
+		aisleIndex[a.ID] = i
+	}
+
+	// Décodage ordonné : l'ordre du dictionnaire sert à départager les égalités (comme côté frontend).
+	dec := json.NewDecoder(bytes.NewReader(dictionaryJSON))
+	if _, err := dec.Token(); err != nil { // {
+		panic("dictionary.json invalide: " + err.Error())
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			panic(err)
+		}
+		aisleID := keyTok.(string)
+		var terms []string
+		if err := dec.Decode(&terms); err != nil {
+			panic("dictionary.json invalide: " + err.Error())
+		}
+		idx, ok := aisleIndex[aisleID]
+		if !ok {
+			panic("dictionary.json: rayon inconnu " + aisleID)
+		}
+		StoreAisles[idx].Keywords = terms
+		for _, term := range terms {
+			toks := tokenize(term)
+			if len(toks) == 0 {
+				continue
+			}
+			e := &dictEntry{aisleID: aisleID, tokens: toks}
+			dictEntries = append(dictEntries, e)
+			seen := map[string]bool{}
+			for _, t := range toks {
+				if seen[t] {
+					continue
+				}
+				seen[t] = true
+				byToken[t] = append(byToken[t], e)
+			}
+			if len(toks) == 1 {
+				if _, dup := singleByToken[toks[0]]; !dup {
+					singleByToken[toks[0]] = e
+					singleTokens = append(singleTokens, toks[0])
+				}
 			}
 		}
 	}
+}
 
-	nameLower := strings.ToLower(item.Name)
+var stopWords = map[string]bool{
+	"de": true, "du": true, "des": true, "d": true, "la": true, "le": true, "les": true, "l": true,
+	"un": true, "une": true, "au": true, "aux": true, "a": true, "en": true, "et": true, "pour": true,
+}
 
-	// 1. Frozen / Surgelés priority check (e.g., "glace vanille", "pizza surgelée")
-	frozenAisle := getAisleByID("surgeles")
-	for _, kw := range frozenAisle.Keywords {
-		if matchKeyword(nameLower, kw) {
-			return frozenAisle
-		}
-	}
+var frozenMarkers = map[string]bool{"surgele": true, "surgelee": true, "congele": true, "congelee": true}
 
-	// 2. Specific keyword match across store aisles
-	for _, a := range StoreAisles {
-		if a.ID == "surgeles" {
+// Rayons « sucrés » dont la version surgelée va au congélateur sucré (glaces, desserts, viennoiseries).
+var sweetSources = map[string]bool{"fruits": true, "boulangerie-fraiche": true, "pain-sec": true, "gateaux-gouter": true}
+
+var accentFold = map[rune]string{
+	'à': "a", 'â': "a", 'ä': "a", 'á': "a", 'ã': "a", 'å': "a",
+	'ç': "c",
+	'é': "e", 'è': "e", 'ê': "e", 'ë': "e",
+	'î': "i", 'ï': "i", 'í': "i", 'ì': "i",
+	'ñ': "n",
+	'ô': "o", 'ö': "o", 'ó': "o", 'ò': "o", 'õ': "o",
+	'ù': "u", 'û': "u", 'ü': "u", 'ú': "u",
+	'ý': "y", 'ÿ': "y",
+	'œ': "oe", 'æ': "ae",
+}
+
+// normalize : minuscules, sans accents/ponctuation, espaces simples (miroir du frontend).
+func normalize(text string) string {
+	var b strings.Builder
+	space := true
+	for _, r := range strings.ToLower(text) {
+		if rep, ok := accentFold[r]; ok {
+			b.WriteString(rep)
+			space = false
 			continue
 		}
-		for _, kw := range a.Keywords {
-			if matchKeyword(nameLower, kw) {
-				return a
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			space = false
+			continue
+		}
+		if !space {
+			b.WriteByte(' ')
+			space = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func stem(t string) string {
+	if len(t) > 3 && (strings.HasSuffix(t, "s") || strings.HasSuffix(t, "x")) {
+		return t[:len(t)-1]
+	}
+	return t
+}
+
+func tokenize(text string) []string {
+	n := normalize(text)
+	if n == "" {
+		return nil
+	}
+	var out []string
+	for _, t := range strings.Split(n, " ") {
+		if stopWords[t] {
+			continue
+		}
+		out = append(out, stem(t))
+	}
+	return out
+}
+
+func containsSequence(hay, needle []string) bool {
+	if len(needle) == 0 || len(needle) > len(hay) {
+		return false
+	}
+outer:
+	for i := 0; i <= len(hay)-len(needle); i++ {
+		for j := range needle {
+			if hay[i+j] != needle[j] {
+				continue outer
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func levenshtein(a, b string, max int) int {
+	if d := len(a) - len(b); d > max || -d > max {
+		return max + 1
+	}
+	prev := make([]int, len(b)+1)
+	for i := range prev {
+		prev[i] = i
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		rowMin := i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			v := prev[j] + 1
+			if cur[j-1]+1 < v {
+				v = cur[j-1] + 1
+			}
+			if prev[j-1]+cost < v {
+				v = prev[j-1] + cost
+			}
+			cur[j] = v
+			if v < rowMin {
+				rowMin = v
+			}
+		}
+		if rowMin > max {
+			return max + 1
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+func bestEntry(tokens []string) *dictEntry {
+	var best *dictEntry
+	bestScore := -1
+	seen := map[*dictEntry]bool{}
+	for _, tok := range tokens {
+		for _, e := range byToken[tok] {
+			if seen[e] {
+				continue
+			}
+			seen[e] = true
+			if !containsSequence(tokens, e.tokens) {
+				continue
+			}
+			score := len(e.tokens)*100 + len(strings.Join(e.tokens, ""))
+			if score > bestScore {
+				best, bestScore = e, score
 			}
 		}
 	}
+	return best
+}
 
-	// Category fallback
-	cat := item.Category
-	switch cat {
-	case "Fruits & Légumes":
-		return getAisleByID("fruits-legumes")
-	case "Boulangerie":
-		return getAisleByID("boulangerie-fraiche")
-	case "Maison & Hygiène":
-		return getAisleByID("hygiene")
-	case "Boissons":
-		return getAisleByID("chips-apero")
-	case "Boucherie & Poisson":
-		return getAisleByID("viandes-rouge")
-	case "Produits Frais":
-		return getAisleByID("yaourts")
-	default:
-		return getAisleByID("epicerie-conserves")
+// classifyName : rayon du dictionnaire pour un nom d'article ("" si inconnu). Miroir de classifyName côté frontend.
+func classifyName(name string) string {
+	tokens := tokenize(name)
+	if len(tokens) == 0 {
+		return ""
 	}
+	var frozen, iceCream, sugar bool
+	for _, t := range tokens {
+		if frozenMarkers[t] {
+			frozen = true
+		}
+		if t == "glace" {
+			iceCream = true
+		}
+		if t == "sucre" {
+			sugar = true
+		}
+	}
+	iceCream = iceCream && !sugar
+
+	best := bestEntry(tokens)
+	switch {
+	case iceCream:
+		return frozenSweet
+	case frozen:
+		switch {
+		case best == nil:
+			return frozenSalty
+		case best.aisleID == frozenSalty || best.aisleID == frozenSweet:
+			return best.aisleID
+		case sweetSources[best.aisleID]:
+			return frozenSweet
+		}
+		return frozenSalty
+	case best != nil:
+		return best.aisleID
+	}
+
+	// tolérance aux fautes de frappe
+	bestDist := 99
+	var fuzzy *dictEntry
+	for _, tok := range tokens {
+		if len(tok) < 5 {
+			continue
+		}
+		max := 1
+		if len(tok) >= 9 {
+			max = 2
+		}
+		for _, vocab := range singleTokens {
+			if d := levenshtein(tok, vocab, max); d <= max && d < bestDist {
+				bestDist = d
+				fuzzy = singleByToken[vocab]
+			}
+		}
+	}
+	if fuzzy != nil {
+		return fuzzy.aisleID
+	}
+	return ""
 }
 
 func getAisleByID(id string) AisleInfo {
-	for _, a := range StoreAisles {
-		if a.ID == id {
-			return a
-		}
+	if i, ok := aisleIndex[id]; ok {
+		return StoreAisles[i]
 	}
-	return StoreAisles[6] // epicerie-conserves
+	if alias, ok := aisleAliases[id]; ok {
+		return StoreAisles[aisleIndex[alias]]
+	}
+	return StoreAisles[aisleIndex[defaultAisle]]
 }
 
-func matchKeyword(text, kw string) bool {
-	if strings.Contains(kw, " ") {
-		return strings.Contains(text, kw)
+func hasAisle(id string) bool {
+	if _, ok := aisleIndex[id]; ok {
+		return true
 	}
-	words := strings.FieldsFunc(text, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
-	})
-	for _, w := range words {
-		if w == kw {
-			return true
-		}
+	_, ok := aliasOK(id)
+	return ok
+}
+
+func aliasOK(id string) (string, bool) { a, ok := aisleAliases[id]; return a, ok }
+
+// DetectAisleForItem : rayon explicite → dictionnaire → catégorie → épicerie.
+func DetectAisleForItem(item models.Item) AisleInfo {
+	if item.AisleID != "" && hasAisle(item.AisleID) {
+		return getAisleByID(item.AisleID)
 	}
-	return false
+	if id := classifyName(item.Name); id != "" {
+		return getAisleByID(id)
+	}
+	if id, ok := categoryFallback[item.Category]; ok {
+		return getAisleByID(id)
+	}
+	return getAisleByID(defaultAisle)
 }
 
 type RouteStep struct {
@@ -326,7 +435,7 @@ func BuildOptimizedRoute(items []models.Item) OptimizedShoppingRoute {
 			Aisle:      aisle,
 			Items:      groupItems,
 			ItemCount:  len(groupItems),
-			ColdChain:  aisle.ID == "surgeles",
+			ColdChain:  aisle.ID == frozenSalty || aisle.ID == frozenSweet,
 		})
 	}
 

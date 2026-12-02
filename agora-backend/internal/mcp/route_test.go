@@ -1,6 +1,8 @@
 package mcp_test
 
 import (
+	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -9,92 +11,122 @@ import (
 )
 
 func TestBuildOptimizedRoute_OrderAndColdChain(t *testing.T) {
-	testItems := []models.Item{
-		{ID: 1, Name: "Glace Häagen-Dazs Vanille", Category: "Produits Frais"}, // Surgelés (must be last)
+	route := mcp.BuildOptimizedRoute([]models.Item{
+		{ID: 1, Name: "Glace Häagen-Dazs Vanille", Category: "Produits Frais"},
 		{ID: 2, Name: "Baguette tradition", Category: "Boulangerie"},
 		{ID: 3, Name: "Pommes Golden 1kg", Category: "Fruits & Légumes"},
 		{ID: 4, Name: "Paquet de Pâtes Barilla 500g", Category: "Épicerie"},
 		{ID: 5, Name: "Lessive liquide", Category: "Maison & Hygiène"},
-	}
-
-	route := mcp.BuildOptimizedRoute(testItems)
+	})
 
 	if route.TotalSteps != 5 {
 		t.Fatalf("expected 5 distinct aisle steps, got %d", route.TotalSteps)
 	}
 
-	// Step 1 must be Fruits & Légumes
-	if route.Steps[0].Aisle.ID != "fruits-legumes" {
-		t.Errorf("expected step 1 to be 'fruits-legumes', got '%s'", route.Steps[0].Aisle.ID)
+	ranks := make([]int, len(route.Steps))
+	for i, s := range route.Steps {
+		ranks[i] = s.Aisle.Rank
+		if i > 0 && ranks[i] < ranks[i-1] {
+			t.Errorf("route not sorted by rank: %v", ranks)
+		}
+	}
+	if route.Steps[0].Aisle.ID != "fruits" {
+		t.Errorf("expected first stop to be 'fruits' (right after the entrance), got %q", route.Steps[0].Aisle.ID)
 	}
 
-	// Step 2 must be Boulangerie
-	if route.Steps[1].Aisle.ID != "boulangerie-fraiche" {
-		t.Errorf("expected step 2 to be 'boulangerie-fraiche', got '%s'", route.Steps[1].Aisle.ID)
+	var frozen *mcp.RouteStep
+	for i := range route.Steps {
+		if route.Steps[i].Aisle.ID == "surgeles-2" {
+			frozen = &route.Steps[i]
+		}
 	}
-
-	// Step 3 must be Épicerie
-	if route.Steps[2].Aisle.ID != "epicerie-conserves" {
-		t.Errorf("expected step 3 to be 'epicerie-conserves', got '%s'", route.Steps[2].Aisle.ID)
+	if frozen == nil {
+		t.Fatalf("ice cream must go to the sweet freezer 'surgeles-2'")
 	}
-
-	// Step 4 must be Hygiène
-	if route.Steps[3].Aisle.ID != "hygiene" {
-		t.Errorf("expected step 4 to be 'hygiene', got '%s'", route.Steps[3].Aisle.ID)
-	}
-
-	// Step 5 (LAST) must be Surgelés to protect cold chain!
-	lastStep := route.Steps[4]
-	if lastStep.Aisle.ID != "surgeles" {
-		t.Errorf("expected last step to be 'surgeles', got '%s'", lastStep.Aisle.ID)
-	}
-	if !lastStep.ColdChain {
-		t.Errorf("expected cold chain warning to be true for surgeles")
+	if !frozen.ColdChain {
+		t.Errorf("expected cold chain warning on the freezer step")
 	}
 
 	formatted := route.ToFormattedText()
-	if !strings.Contains(formatted, "Chaîne du froid") {
-		t.Errorf("expected formatted text to include cold chain warning")
-	}
-	if !strings.Contains(formatted, "Pommes Golden") {
-		t.Errorf("expected formatted text to include item names")
+	if !strings.Contains(formatted, "Chaîne du froid") || !strings.Contains(formatted, "Pommes Golden") {
+		t.Errorf("formatted route is missing the cold chain warning or item names")
 	}
 }
 
 func TestBuildOptimizedRoute_ExplicitAisleIDOverride(t *testing.T) {
-	// An item that by default would match "epicerie-conserves" but has been learned / assigned to "creme-liquide"
-	testItems := []models.Item{
-		{ID: 10, Name: "Sauce Béchamel Maison", Category: "Épicerie", AisleID: "creme-liquide"},
-	}
-
-	route := mcp.BuildOptimizedRoute(testItems)
-	if route.TotalSteps != 1 {
-		t.Fatalf("expected 1 step, got %d", route.TotalSteps)
-	}
-	if route.Steps[0].Aisle.ID != "creme-liquide" {
-		t.Errorf("expected aisle to be 'creme-liquide', got '%s'", route.Steps[0].Aisle.ID)
+	route := mcp.BuildOptimizedRoute([]models.Item{
+		{ID: 10, Name: "Sauce Béchamel Maison", Category: "Épicerie", AisleID: "creme-solide"},
+	})
+	if route.TotalSteps != 1 || route.Steps[0].Aisle.ID != "creme-solide" {
+		t.Fatalf("explicit aisle must win, got %+v", route.Steps)
 	}
 }
 
-func TestDetectAisleForItem_MeatVsBioOeuf(t *testing.T) {
-	testCases := []struct {
-		name          string
-		expectedAisle string
-	}{
-		{"Viande", "viandes-rouge"},
-		{"Viande hachée", "viandes-rouge"},
-		{"Steak de boeuf 15%", "viandes-rouge"},
-		{"Côte de boeuf", "viandes-rouge"},
-		{"Boeuf bourguignon", "viandes-rouge"},
-		{"Boîte de 6 oeufs", "bio-oeufs"},
-		{"Oeufs bio", "bio-oeufs"},
+// Les anciens ids (appris par Hermes avant le nouveau plan) doivent être redirigés, pas perdus.
+func TestDetectAisleForItem_LegacyAisleIDs(t *testing.T) {
+	cases := map[string]string{
+		"fruits-legumes": "legumes",
+		"creme-liquide":  "creme-solide",
+		"yaourts":        "creme-solide",
+		"bio-oeufs":      "sauces-bio",
 	}
-
-	for _, tc := range testCases {
-		aisle := mcp.DetectAisleForItem(models.Item{Name: tc.name})
-		if aisle.ID != tc.expectedAisle {
-			t.Errorf("item '%s': expected aisle '%s', got '%s'", tc.name, tc.expectedAisle, aisle.ID)
+	for old, want := range cases {
+		got := mcp.DetectAisleForItem(models.Item{Name: "x", AisleID: old})
+		if got.ID != want {
+			t.Errorf("legacy %q: want %q, got %q", old, want, got.ID)
 		}
 	}
 }
 
+func TestDetectAisleForItem(t *testing.T) {
+	cases := []struct{ name, want string }{
+		{"banane", "fruits"}, {"tomates", "legumes"}, {"pommes de terre", "legumes"},
+		{"lait demi-écrémé", "lait"}, {"yaourt nature", "creme-solide"}, {"beurre", "creme-solide"},
+		{"crème fraîche", "creme-solide"}, {"camembert", "fromages-frais"}, {"emmental râpé", "fromages-frais"},
+		{"jambon blanc", "jambon-lardons"}, {"lardons", "jambon-lardons"}, {"poulet", "volailles"},
+		{"steak haché", "viandes-rouge"}, {"saumon fumé", "fourre-tout"}, {"pâtes fraîches", "pates-fraiches"},
+		{"ravioli", "pates-fraiches"}, {"pizza surgelée", "surgeles"}, {"glace vanille", "surgeles-2"},
+		{"petits pois surgelés", "surgeles"}, {"croissants surgelés", "surgeles-2"}, {"frites", "surgeles"},
+		{"papier toilette", "hygiene"}, {"dentifrice", "hygiene"}, {"shampoing", "savons"}, {"gel douche", "savons"},
+		{"liquide vaisselle", "entretien"}, {"lessive", "entretien"}, {"croquettes chat", "animaux"},
+		{"litière", "animaux"}, {"coca cola", "boissons"}, {"eau", "boissons"}, {"vin rouge", "alcool"},
+		{"bière", "alcool"}, {"café", "cereales-cafe"}, {"céréales", "cereales-cafe"}, {"biscuits", "gateaux-gouter"},
+		{"chocolat", "gateaux-gouter"}, {"farine", "farine-sucre"}, {"sucre glace", "farine-sucre"},
+		{"pain de mie", "pain-sec"}, {"oeufs", "pain-sec"}, {"baguette", "boulangerie-fraiche"},
+		{"riz", "epicerie-conserves"}, {"sauce soja", "cuisine-monde"}, {"huile d'olive", "farine-sucre"},
+		{"amandes", "noix-cajou"}, {"sandwich", "sandwich"}, {"quiche", "pizza-plats"}, {"bannane", "fruits"},
+	}
+	for _, tc := range cases {
+		if got := mcp.DetectAisleForItem(models.Item{Name: tc.name, Category: "Autre"}); got.ID != tc.want {
+			t.Errorf("%q: want %q, got %q", tc.name, tc.want, got.ID)
+		}
+	}
+}
+
+func TestEveryAisleHasKeywords(t *testing.T) {
+	if len(mcp.StoreAisles) != 33 {
+		t.Errorf("expected 33 aisles, got %d", len(mcp.StoreAisles))
+	}
+	for _, a := range mcp.StoreAisles {
+		if len(a.Keywords) == 0 {
+			t.Errorf("aisle %q has no dictionary terms", a.ID)
+		}
+	}
+}
+
+// Le backend embarque une copie du plan et du dictionnaire : elle doit être identique à celle du frontend.
+func TestEmbeddedDataMatchesFrontend(t *testing.T) {
+	for _, f := range []string{"store-layout.json", "dictionary.json"} {
+		front, err := os.ReadFile("../../../agora-frontend/src/data/" + f)
+		if err != nil {
+			t.Skipf("frontend not available: %v", err)
+		}
+		back, err := os.ReadFile("data/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(front, back) {
+			t.Errorf("%s differs between frontend and backend: copy agora-frontend/src/data/%s to agora-backend/internal/mcp/data/", f, f)
+		}
+	}
+}

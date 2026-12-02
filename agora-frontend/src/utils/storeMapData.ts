@@ -31,7 +31,7 @@ export const ZONE_COLORS: Record<StoreZone, string> = {
 
 type Facing = 'N' | 'S' | 'E' | 'W';
 
-interface LayoutRow {
+interface LayoutAisle {
   id: string;
   name: string;
   shortLabel: string;
@@ -45,8 +45,29 @@ interface LayoutRow {
   h: number;
   /** côté du rayon où l'on se tient pour prendre les articles */
   facing: Facing;
-  /** position (0..1) de ce point le long du côté */
-  at: number;
+}
+
+interface LayoutRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface StoreMarker extends LayoutRect {
+  id: string;
+  label: string;
+  kind: 'entrance' | 'door';
+}
+
+interface StoreLayout {
+  width: number;
+  height: number;
+  walkable: { x1: number; y1: number; x2: number; y2: number };
+  start: Point;
+  walls: LayoutRect[];
+  markers: StoreMarker[];
+  aisles: LayoutAisle[];
 }
 
 export interface StoreAisle {
@@ -69,26 +90,42 @@ export interface StoreAisle {
   keywords: string[];
 }
 
+const layout = layoutRaw as unknown as StoreLayout;
+
+/** Dimensions du plan (le viewBox SVG est 0 0 STORE_W STORE_H). */
+export const STORE_W = layout.width;
+export const STORE_H = layout.height;
+export const STORE_WALLS: LayoutRect[] = layout.walls;
+export const STORE_MARKERS: StoreMarker[] = layout.markers;
 /** Entrée du magasin (le tracé commence ici). */
-export const STORE_ENTRANCE: Point = { x: 700, y: 915 };
+export const STORE_ENTRANCE: Point = layout.start;
+/** Sol praticable (polygone du magasin, murs exclus) pour le dessin. */
+export const STORE_FLOOR_POLYGON = '264,31 1133,31 1133,1275 114,1275 114,783 19,783 19,508 264,508';
 
 const OFFSET = 14;
-function rawWaypoint(r: LayoutRow): Point {
+function rawWaypoint(r: LayoutAisle): Point {
   switch (r.facing) {
     case 'N':
-      return { x: r.x + r.w * r.at, y: r.y - OFFSET };
+      return { x: r.x + r.w / 2, y: r.y - OFFSET };
     case 'S':
-      return { x: r.x + r.w * r.at, y: r.y + r.h + OFFSET - 2 };
+      return { x: r.x + r.w / 2, y: r.y + r.h + OFFSET - 2 };
     case 'E':
-      return { x: r.x + r.w + OFFSET, y: r.y + r.h * r.at };
+      return { x: r.x + r.w + OFFSET, y: r.y + r.h / 2 };
     case 'W':
-      return { x: r.x - OFFSET, y: r.y + r.h * r.at };
+      return { x: r.x - OFFSET, y: r.y + r.h / 2 };
   }
 }
 
-const rows = layoutRaw as unknown as LayoutRow[];
+const rows = layout.aisles;
 
-const router = createRouter(rows.map((r) => ({ x: r.x, y: r.y, width: r.w, height: r.h })));
+const router = createRouter(
+  [
+    ...rows.map((r) => ({ x: r.x, y: r.y, width: r.w, height: r.h })),
+    ...layout.walls.map((w) => ({ x: w.x, y: w.y, width: w.w, height: w.h })),
+    ...layout.markers.map((m) => ({ x: m.x, y: m.y, width: m.w, height: m.h })),
+  ],
+  { width: layout.width, height: layout.height, walkable: layout.walkable }
+);
 
 export const STORE_AISLES: StoreAisle[] = rows.map((r) => ({
   id: r.id,
@@ -107,8 +144,22 @@ export const STORE_AISLES: StoreAisle[] = rows.map((r) => ({
   keywords: termsForAisle(r.id),
 }));
 
+/**
+ * Anciens identifiants de rayon (base de données, apprentissages de Hermes) → rayon actuel.
+ * Permet de ne rien perdre quand le plan du magasin change.
+ */
+export const AISLE_ALIASES: Record<string, string> = {
+  'fruits-legumes': 'legumes',
+  'chips-apero': 'boissons',
+  'bio-oeufs': 'sauces-bio',
+  'charcuterie-traiteur': 'jambon-lardons',
+  'creme-liquide': 'creme-solide',
+  yaourts: 'creme-solide',
+  poisson: 'fourre-tout',
+};
+
 const AISLE_BY_ID = new Map(STORE_AISLES.map((a) => [a.id, a]));
-export const getAisle = (id: string): StoreAisle | undefined => AISLE_BY_ID.get(id);
+export const getAisle = (id: string): StoreAisle | undefined => AISLE_BY_ID.get(id) ?? AISLE_BY_ID.get(AISLE_ALIASES[id] ?? '');
 
 /** Tracé réel (dans les allées) à travers une suite de points. */
 export function routeThrough(points: Point[]): Point[] {
@@ -204,12 +255,12 @@ export interface AisleDetection {
 }
 
 const CATEGORY_FALLBACK: Record<string, string> = {
-  'Fruits & Légumes': 'fruits-legumes',
+  'Fruits & Légumes': 'legumes',
   Boulangerie: 'boulangerie-fraiche',
-  'Maison & Hygiène': 'hygiene',
+  'Maison & Hygiène': 'entretien',
   Boissons: 'boissons',
   'Boucherie & Poisson': 'viandes-rouge',
-  'Produits Frais': 'yaourts',
+  'Produits Frais': 'creme-solide',
   Épicerie: 'epicerie-conserves',
 };
 
