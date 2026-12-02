@@ -85,6 +85,8 @@ jobs:
             ghcr.io/${{ steps.prepare.outputs.owner }}/agora-frontend:${{ github.sha }}
           build-args: |
             VITE_API_URL=https://api-agora.cyrus-ag.com
+          # Etiquette exigee par Kamal 2 (deploiement depuis proxmox-ops).
+          labels: service=agora-frontend
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

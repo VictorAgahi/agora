@@ -80,6 +80,8 @@ jobs:
           tags: |
             ghcr.io/${{ steps.prepare.outputs.owner }}/agora-backend:latest
             ghcr.io/${{ steps.prepare.outputs.owner }}/agora-backend:${{ github.sha }}
+          # Etiquette exigee par Kamal 2 (deploiement depuis proxmox-ops).
+          labels: service=agora-backend
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
