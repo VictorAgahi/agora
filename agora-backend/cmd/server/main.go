@@ -26,6 +26,7 @@ func main() {
 		log.Fatalf("Fatal: failed to initialize database: %v", err)
 	}
 	defer database.Close()
+	db.CategoryResolver = mcp.CategoryForName
 	log.Printf("Connected to SQLite database at: %s", cfg.DBPath)
 
 	// Initialize Realtime SSE Hub for frontend

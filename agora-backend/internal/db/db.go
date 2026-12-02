@@ -456,8 +456,16 @@ func parseTime(raw string) time.Time {
 	return t
 }
 
+// CategoryResolver, si défini (par main), prime sur les mots-clés ci-dessous : il s'appuie sur le dictionnaire du plan.
+var CategoryResolver func(name string) string
+
 // DetectCategory provides automatic category classification based on common French grocery keywords.
 func DetectCategory(name string) string {
+	if CategoryResolver != nil {
+		if c := CategoryResolver(name); c != "" {
+			return c
+		}
+	}
 	n := strings.ToLower(name)
 	switch {
 	case containsWordAny(n, "viande", "viandes", "poulet", "boeuf", "bœuf", "porc", "steak", "steaks", "veau", "agneau", "saumon", "thon", "poisson", "jambon", "bacon", "saucisse", "boucherie", "canard", "dinde", "escalope", "haché", "hache", "entrecote", "bavette"):

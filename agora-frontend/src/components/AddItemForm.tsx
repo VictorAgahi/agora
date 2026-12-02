@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
-import { Plus, Tag } from 'lucide-react';
-import { CATEGORIES, Category } from '../types';
+import { Plus, MapPin } from 'lucide-react';
+import { classifyName } from '../data/dictionary';
+import layout from '../data/store-layout.json';
+
+const AISLE_NAMES = new Map((layout.aisles as { id: string; name: string }[]).map((a) => [a.id, a.name]));
 
 interface AddItemFormProps {
   onAdd: (name: string, quantity?: string, category?: string, notes?: string) => Promise<void>;
@@ -9,9 +12,10 @@ interface AddItemFormProps {
 export const AddItemForm: React.FC<AddItemFormProps> = ({ onAdd }) => {
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('');
-  const [category, setCategory] = useState<Category | ''>('');
-  const [isExpanded, setIsExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const match = name.trim() ? classifyName(name) : null;
+  const detected = match ? AISLE_NAMES.get(match.aisleId) : undefined;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,11 +24,9 @@ export const AddItemForm: React.FC<AddItemFormProps> = ({ onAdd }) => {
 
     setSubmitting(true);
     try {
-      await onAdd(trimmed, quantity.trim() || undefined, category || undefined);
+      await onAdd(trimmed, quantity.trim() || undefined);
       setName('');
       setQuantity('');
-      setCategory('');
-      setIsExpanded(false);
     } finally {
       setSubmitting(false);
     }
@@ -40,7 +42,6 @@ export const AddItemForm: React.FC<AddItemFormProps> = ({ onAdd }) => {
             onChange={(e) => setName(e.target.value)}
             placeholder="Ajouter un article (ex: Bananes, Lait, Café...)"
             className="flex-1 bg-transparent px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
-            onFocus={() => setIsExpanded(true)}
           />
 
           <input
@@ -61,38 +62,11 @@ export const AddItemForm: React.FC<AddItemFormProps> = ({ onAdd }) => {
           </button>
         </div>
 
-        {/* Expandable Category selector */}
-        {isExpanded && (
-          <div className="mt-2.5 pt-2.5 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-xs">
-            <span className="flex items-center gap-1 text-zinc-400 font-medium pl-1 shrink-0">
-              <Tag className="w-3.5 h-3.5" />
-              Catégorie :
-            </span>
-            <button
-              type="button"
-              onClick={() => setCategory('')}
-              className={`px-2.5 py-1 rounded-lg shrink-0 transition ${
-                category === ''
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                  : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Auto (recommandé)
-            </button>
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`px-2.5 py-1 rounded-lg shrink-0 transition ${
-                  category === cat
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+        {/* Rayon détecté pendant la saisie */}
+        {detected && (
+          <div className="mt-2 pt-2 border-t border-zinc-800/80 flex items-center gap-1.5 text-xs text-zinc-400">
+            <MapPin className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+            <span>Rayon : <span className="text-emerald-300 font-medium">{detected}</span></span>
           </div>
         )}
       </div>

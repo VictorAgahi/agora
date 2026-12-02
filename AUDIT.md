@@ -23,9 +23,12 @@ Audit fait par lecture du code (front, backend Go, CI/K8s). Le front n'a **pas p
 
 ## 3. Ce qui reste à faire (par priorité)
 
-1. **API REST sans authentification.** Seuls `/sse` et `/messages` (MCP) exigent la clé. `GET/POST/DELETE /api/items`, `/api/learn-aisle` sont ouverts à quiconque connaît l'URL : lecture/suppression de la liste, et **pollution de l'apprentissage**. À protéger (token, ou au minimum Traefik BasicAuth/Cloudflare Access).
-2. **Catégorie côté serveur.** Le parcours MCP utilise désormais le même plan et dictionnaire que le front (copie embarquée `internal/mcp/data/`, test de synchronisation). Reste `DetectCategory` (`internal/db/db.go`) : un `switch` premier-match de ~100 mots (« lait de coco » → Produits Frais). À remplacer par le dictionnaire.
-3. **Aucun test.** La CI ne fait que `npm run build`. Ajouter vitest sur `classifyName` (le script de contrôle de cet audit a servi de base : 56/57 cas, le dernier — une faute de frappe — est géré par la tolérance du front).
-4. **PWA incomplète.** Un `manifest.json` mais pas de service worker : pas de mode hors-ligne en magasin (réseau souvent mauvais). À ajouter (vite-plugin-pwa).
-5. **UX.** Le formulaire d'ajout propose une « catégorie » qui n'intervient que si le dictionnaire ne reconnaît pas l'article ; envisager de la supprimer et d'afficher à la place le rayon détecté sous le champ pendant la saisie. Le champ notes n'est pas exposé.
-6. **Hygiène.** `install.cmd` (script d'installation de Claude Code) traîne à la racine, non suivi par git : à supprimer ou ignorer.
+1. **API REST sans authentification.** Seuls `/sse` et `/messages` (MCP) exigent la clé. `GET/POST/DELETE /api/items`, `/api/learn-aisle` sont ouverts à quiconque connaît l'URL. Décision : pas nécessaire pour l'instant ; à reprendre (token, ou Traefik BasicAuth/Cloudflare Access) si l'URL est exposée.
+
+## 4. Fait depuis
+
+- **Catégorie côté serveur** : `db.DetectCategory` s'appuie sur le dictionnaire du plan (`mcp.CategoryForName`, branché dans `main.go`) ; l'ancien `switch` ne sert plus que de repli.
+- **Tests** : vitest sur `classifyName` (`src/data/dictionary.test.ts`), lancé en CI ; test Go `TestCategoryForName`.
+- **PWA** : service worker (vite-plugin-pwa) ; l'app et la dernière liste connue restent disponibles hors-ligne. `sw.js` est servi en `no-cache` par nginx. Lecture seule hors-ligne (les ajouts exigent le réseau).
+- **UX** : le sélecteur de catégorie est remplacé par le rayon détecté, affiché sous le champ pendant la saisie.
+- **Hygiène** : `install.cmd` supprimé.

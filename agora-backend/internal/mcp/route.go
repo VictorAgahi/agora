@@ -26,6 +26,7 @@ type AisleInfo struct {
 	Name     string   `json:"name"`
 	Location string   `json:"location"`
 	Rank     int      `json:"rank"`
+	Zone     string   `json:"-"`
 	Keywords []string `json:"-"`
 }
 
@@ -106,6 +107,7 @@ func init() {
 			Name:     a.Name,
 			Location: strings.TrimSpace(zoneLabels[a.Zone] + " — " + facingLabels[a.Facing]),
 			Rank:     a.Rank,
+			Zone:     a.Zone,
 		})
 		aisleIndex[a.ID] = i
 	}
@@ -486,4 +488,39 @@ func (r *OptimizedShoppingRoute) ToFormattedText() string {
 	sb.WriteString(string(rawJSON))
 
 	return sb.String()
+}
+
+// Catégories de l'application correspondant à chaque zone du plan.
+var zoneCategory = map[string]string{
+	"primeur":     "Fruits & Légumes",
+	"boulangerie": "Boulangerie",
+	"boissons":    "Boissons",
+	"epicerie":    "Épicerie",
+	"hygiene":     "Maison & Hygiène",
+	"boucherie":   "Boucherie & Poisson",
+	"frais":       "Produits Frais",
+	"surgeles":    "Produits Frais",
+}
+
+// Rayons dont la catégorie diffère de celle de leur zone.
+var aisleCategory = map[string]string{
+	"lait":           "Produits Frais",
+	"pain-sec":       "Boulangerie",
+	"animaux":        "Maison & Hygiène",
+	"fourre-tout":    "Produits Frais",
+	"alcool":         "Boissons",
+	"noix-cajou":     "Épicerie",
+	"jambon-lardons": "Boucherie & Poisson",
+}
+
+// CategoryForName déduit la catégorie de l'application depuis le dictionnaire du plan ("" si inconnu).
+func CategoryForName(name string) string {
+	id := classifyName(name)
+	if id == "" {
+		return ""
+	}
+	if c, ok := aisleCategory[id]; ok {
+		return c
+	}
+	return zoneCategory[getAisleByID(id).Zone]
 }

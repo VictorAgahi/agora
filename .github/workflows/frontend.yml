@@ -33,6 +33,10 @@ jobs:
         working-directory: agora-frontend
         run: npm ci
 
+      - name: Tests
+        working-directory: agora-frontend
+        run: npm test
+
       - name: Build Vite SPA
         working-directory: agora-frontend
         env:

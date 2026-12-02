@@ -130,3 +130,20 @@ func TestEmbeddedDataMatchesFrontend(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoryForName(t *testing.T) {
+	cases := map[string]string{
+		"lait de coco": "Épicerie",
+		"thon en boîte": "Épicerie",
+		"poulet":        "Boucherie & Poisson",
+		"pommes":        "Fruits & Légumes",
+		"yaourt nature": "Produits Frais",
+		"baguette":      "Boulangerie",
+		"zzzxqv":        "",
+	}
+	for in, want := range cases {
+		if got := mcp.CategoryForName(in); got != want {
+			t.Errorf("CategoryForName(%q) = %q, attendu %q", in, got, want)
+		}
+	}
+}
