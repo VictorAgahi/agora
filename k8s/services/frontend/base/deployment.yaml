@@ -22,7 +22,7 @@ spec:
         - name: ghcr-login
       containers:
         - name: frontend
-          image: ghcr.io/victoragahi/agora-frontend:7f02b578936750c494c51e0eee9e1ec340549f51
+          image: ghcr.io/victoragahi/agora-frontend:52afa775a175f4543357ed27c5d468f11dd35213
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
