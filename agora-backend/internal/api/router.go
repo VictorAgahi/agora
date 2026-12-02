@@ -35,6 +35,13 @@ func SetupRouter(deps RouterDependencies) http.Handler {
 	mux.HandleFunc("GET /api/aisle-corrections", deps.API.HandleGetAisleCorrections)
 	mux.HandleFunc("POST /api/learn-aisle", deps.API.HandleSaveAisleLearning)
 
+	// Recipes (créées par Hermes via MCP uniquement ; ici on swipe et on consulte)
+	mux.HandleFunc("GET /api/recipes", deps.API.HandleListRecipes)
+	mux.HandleFunc("POST /api/recipes/{id}/swipe", deps.API.HandleSwipeRecipe)
+	mux.HandleFunc("POST /api/recipes/{id}/add-to-list", deps.API.HandleAddRecipeToList)
+	mux.HandleFunc("GET /api/recipes/{id}/image", deps.API.HandleRecipeImage)
+	mux.HandleFunc("DELETE /api/recipes/{id}", deps.API.HandleDeleteRecipe)
+
 	// Frontend Live Updates via SSE
 	mux.Handle("GET /api/stream", deps.Hub)
 

@@ -3,13 +3,16 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/victoragahi/agora/agora-backend/internal/api"
 	"github.com/victoragahi/agora/agora-backend/internal/db"
+	"github.com/victoragahi/agora/agora-backend/internal/images"
 	"github.com/victoragahi/agora/agora-backend/internal/models"
 )
 
@@ -40,6 +43,18 @@ type LearnAislePlacementArgs struct {
 	AisleID       string `json:"aisle_id" jsonschema:"required,description=The target supermarket aisle ID (e.g., 'creme-liquide', 'pain-sec', 'surgeles', 'fruits-legumes', 'epicerie-conserves')"`
 	PreviousAisle string `json:"previous_aisle,omitempty" jsonschema:"description=The previous or default aisle ID before correction"`
 	Reason        string `json:"reason,omitempty" jsonschema:"description=Explanation of why this aisle is the correct one (e.g., 'Noticed during post-shopping review that liquid cream is near bechamel at top of central aisle')"`
+}
+
+type AddRecipesArgs struct {
+	Recipes []models.RecipeInput `json:"recipes" jsonschema:"required,description=Recettes à proposer. Chacune apparaît comme une carte à swiper (j'aime / j'aime pas) dans l'app."`
+}
+
+type GetRecipeFeedbackArgs struct {
+	Status string `json:"status,omitempty" jsonschema:"description=liked, disliked, pending or all (default all)"`
+}
+
+type RemoveRecipesArgs struct {
+	IDs []int64 `json:"ids" jsonschema:"required,description=IDs des recettes à retirer"`
 }
 
 type Server struct {
@@ -147,6 +162,29 @@ func (s *Server) registerTools() {
 			mcp.WithInputSchema[LearnAislePlacementArgs](),
 		),
 		s.handleLearnAislePlacement,
+	)
+
+	// Recipe tools: Hermes proposes, the human swipes
+	s.mcpServer.AddTool(
+		mcp.NewTool("add_recipes",
+			mcp.WithDescription("Propose des recettes à l'utilisateur : elles apparaissent comme des cartes à swiper (j'aime / j'aime pas) dans l'onglet Recettes d'Agora. SEUL Hermes peut créer des recettes. Fournis TOUJOURS une illustration (image_url publique ou image_data en base64) pour que l'utilisateur voie le plat, ainsi qu'un emoji de secours. Appelle d'abord get_recipe_feedback pour t'adapter aux goûts et éviter les doublons (un titre déjà existant est ignoré)."),
+			mcp.WithInputSchema[AddRecipesArgs](),
+		),
+		s.handleAddRecipes,
+	)
+	s.mcpServer.AddTool(
+		mcp.NewTool("get_recipe_feedback",
+			mcp.WithDescription("Récupère les recettes aimées / refusées / en attente de swipe, avec leurs tags, cuisines et ingrédients, pour apprendre les goûts de l'utilisateur avant de proposer de nouvelles recettes."),
+			mcp.WithInputSchema[GetRecipeFeedbackArgs](),
+		),
+		s.handleGetRecipeFeedback,
+	)
+	s.mcpServer.AddTool(
+		mcp.NewTool("remove_recipes",
+			mcp.WithDescription("Retire des recettes (ex: nettoyer des propositions en attente devenues hors-sujet)."),
+			mcp.WithInputSchema[RemoveRecipesArgs](),
+		),
+		s.handleRemoveRecipes,
 	)
 }
 
@@ -364,4 +402,130 @@ func (s *Server) handleLearnAislePlacement(ctx context.Context, req mcp.CallTool
 	})
 
 	return mcp.NewToolResultText(fmt.Sprintf("Successfully learned placement: '%s' is now permanently mapped to aisle '%s'. Agora store route generator will place it here for all future shopping lists.", itemName, aisleID)), nil
+}
+
+func (s *Server) handleAddRecipes(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var args AddRecipesArgs
+	if err := req.BindArguments(&args); err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("invalid arguments: %v", err)), nil
+	}
+	if len(args.Recipes) == 0 {
+		return mcp.NewToolResultError("no recipes provided"), nil
+	}
+	if len(args.Recipes) > 20 {
+		return mcp.NewToolResultError("too many recipes at once (max 20)"), nil
+	}
+
+	var sb strings.Builder
+	var added []models.Recipe
+	for _, in := range args.Recipes {
+		title := strings.TrimSpace(in.Title)
+		if title == "" {
+			sb.WriteString("- (ignorée) recette sans titre\n")
+			continue
+		}
+		if len(in.Ingredients) == 0 {
+			sb.WriteString(fmt.Sprintf("- %q ignorée : ingrédients manquants\n", title))
+			continue
+		}
+
+		var img []byte
+		var imgType, imgNote string
+		switch {
+		case strings.TrimSpace(in.ImageData) != "":
+			b, ct, err := images.FromData(in.ImageData)
+			if err != nil {
+				imgNote = fmt.Sprintf(" (image_data rejetée : %v)", err)
+			} else {
+				img, imgType = b, ct
+			}
+		case strings.TrimSpace(in.ImageURL) != "":
+			fetchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			b, ct, err := images.FromURL(fetchCtx, in.ImageURL)
+			cancel()
+			if err != nil {
+				imgNote = fmt.Sprintf(" (image_url rejetée : %v)", err)
+			} else {
+				img, imgType = b, ct
+			}
+		default:
+			imgNote = " (aucune image fournie : un emoji sera affiché)"
+		}
+
+		recipe, err := s.database.AddRecipe(in, img, imgType)
+		if errors.Is(err, db.ErrDuplicateRecipe) {
+			sb.WriteString(fmt.Sprintf("- %q ignorée : une recette avec ce titre existe déjà\n", title))
+			continue
+		}
+		if err != nil {
+			sb.WriteString(fmt.Sprintf("- %q erreur : %v\n", title, err))
+			continue
+		}
+		added = append(added, *recipe)
+		sb.WriteString(fmt.Sprintf("- [ID: %d] %s ajoutée%s\n", recipe.ID, recipe.Title, imgNote))
+	}
+
+	if len(added) > 0 {
+		s.hub.Broadcast("recipes_added", added)
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("%d recette(s) ajoutée(s) sur %d :\n%s", len(added), len(args.Recipes), sb.String())), nil
+}
+
+func (s *Server) handleGetRecipeFeedback(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var args GetRecipeFeedbackArgs
+	if err := req.BindArguments(&args); err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("invalid arguments: %v", err)), nil
+	}
+	status := args.Status
+	if status == "all" {
+		status = ""
+	}
+	recipes, err := s.database.ListRecipes(status)
+	if err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("failed to fetch recipes: %v", err)), nil
+	}
+	if len(recipes) == 0 {
+		return mcp.NewToolResultText("Aucune recette pour ce filtre. Propose-en avec add_recipes."), nil
+	}
+
+	label := map[string]string{models.RecipeLiked: "AIMÉE", models.RecipeDisliked: "REFUSÉE", models.RecipePending: "EN ATTENTE"}
+	counts := map[string]int{}
+	var sb strings.Builder
+	for _, r := range recipes {
+		counts[r.Status]++
+		names := make([]string, 0, len(r.Ingredients))
+		for _, ing := range r.Ingredients {
+			names = append(names, ing.Name)
+		}
+		sb.WriteString(fmt.Sprintf("- [%s] ID:%d %s", label[r.Status], r.ID, r.Title))
+		if r.Cuisine != "" {
+			sb.WriteString(" | cuisine: " + r.Cuisine)
+		}
+		if len(r.Tags) > 0 {
+			sb.WriteString(" | tags: " + strings.Join(r.Tags, ", "))
+		}
+		sb.WriteString(" | ingrédients: " + strings.Join(names, ", ") + "\n")
+	}
+	head := fmt.Sprintf("Recettes : %d aimée(s), %d refusée(s), %d en attente de swipe.\n\n",
+		counts[models.RecipeLiked], counts[models.RecipeDisliked], counts[models.RecipePending])
+	return mcp.NewToolResultText(head + sb.String()), nil
+}
+
+func (s *Server) handleRemoveRecipes(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var args RemoveRecipesArgs
+	if err := req.BindArguments(&args); err != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("invalid arguments: %v", err)), nil
+	}
+	if len(args.IDs) == 0 {
+		return mcp.NewToolResultError("no IDs provided"), nil
+	}
+	removed := 0
+	for _, id := range args.IDs {
+		ok, err := s.database.DeleteRecipe(id)
+		if err == nil && ok {
+			removed++
+			s.hub.Broadcast("recipe_deleted", map[string]int64{"id": id})
+		}
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("Removed %d recipe(s).", removed)), nil
 }

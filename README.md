@@ -66,6 +66,9 @@ L'API expose un serveur MCP conforme au standard Model Context Protocol sur :
 | `get_optimized_shopping_route` | Calcule le parcours de courses optimisé étape par étape dans le magasin (Entrée -> Fruits -> Boulangerie -> Épicerie -> Frais -> Surgelés en dernier -> Caisses) | `include_completed?: boolean` |
 | `get_aisle_corrections_log` | Récupère l'historique d'audit des corrections de rayon effectuées par Victor ou Hermes pour analyser les décalages de disposition | `limit?: number` (défaut: 30) |
 | `learn_aisle_placement` | Enregistre et pérennise un nouvel emplacement produit -> rayon dans la mémoire permanente SQLite d'Agora pour auto-amélioration continue | `item_name: string, aisle_id: string, previous_aisle?: string, reason?: string` |
+| `add_recipes` | **Tinder de recettes** : propose des recettes (max 20) qui apparaissent comme cartes à swiper dans l'onglet Recettes. Hermes est le seul à pouvoir en créer. Titre déjà existant = ignoré. Illustration via `image_url` (téléchargée et stockée par Agora) ou `image_data` (base64), sinon emoji | `recipes: [{ title, ingredients: [{name, quantity?}], description?, emoji?, image_url?, image_data?, cuisine?, prep_minutes?, cook_minutes?, servings?, difficulty?, tags?, steps? }]` |
+| `get_recipe_feedback` | Recettes aimées / refusées / en attente, pour apprendre les goûts avant de reproposer | `status?: liked\|disliked\|pending\|all` |
+| `remove_recipes` | Retire des recettes | `ids: number[]` |
 
 ---
 

@@ -30,3 +30,30 @@ export const CATEGORIES: Category[] = [
   'Maison & Hygiène',
   'Autre',
 ];
+
+export interface RecipeIngredient {
+  name: string;
+  quantity?: string;
+}
+
+export type RecipeStatus = 'pending' | 'liked' | 'disliked';
+
+export interface Recipe {
+  id: number;
+  title: string;
+  description?: string;
+  emoji?: string;
+  /** chemin relatif servi par l'API (absent si Hermes n'a pas fourni d'image) */
+  image?: string;
+  cuisine?: string;
+  prep_minutes?: number;
+  cook_minutes?: number;
+  servings?: number;
+  difficulty?: string;
+  tags: string[];
+  ingredients: RecipeIngredient[];
+  steps: string[];
+  status: RecipeStatus;
+  created_at: string;
+  swiped_at?: string;
+}

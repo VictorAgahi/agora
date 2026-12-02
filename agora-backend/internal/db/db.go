@@ -98,6 +98,27 @@ func (d *DB) migrate() error {
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_corrections_created ON aisle_corrections(created_at DESC);
+
+	CREATE TABLE IF NOT EXISTS recipes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		emoji TEXT NOT NULL DEFAULT '',
+		image BLOB,
+		image_type TEXT,
+		cuisine TEXT NOT NULL DEFAULT '',
+		prep_minutes INTEGER NOT NULL DEFAULT 0,
+		cook_minutes INTEGER NOT NULL DEFAULT 0,
+		servings INTEGER NOT NULL DEFAULT 0,
+		difficulty TEXT NOT NULL DEFAULT '',
+		tags TEXT NOT NULL DEFAULT '[]',
+		ingredients TEXT NOT NULL DEFAULT '[]',
+		steps TEXT NOT NULL DEFAULT '[]',
+		status TEXT NOT NULL DEFAULT 'pending',
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		swiped_at DATETIME
+	);
+	CREATE INDEX IF NOT EXISTS idx_recipes_status ON recipes(status);
 	`
 	if _, err := d.conn.Exec(schema); err != nil {
 		return err
