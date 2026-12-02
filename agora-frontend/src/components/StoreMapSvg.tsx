@@ -40,10 +40,6 @@ export const StoreMapSvg: React.FC<StoreMapSvgProps> = ({
   return (
     <svg viewBox={viewBox} className="w-full h-full block select-none" preserveAspectRatio="xMidYMid meet">
       <defs>
-        <pattern id="floorGrid" width="30" height="30" patternUnits="userSpaceOnUse">
-          <rect width="30" height="30" fill="#0b1019" />
-          <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#141d2e" strokeWidth="1" />
-        </pattern>
         <pattern id="wallHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="10" height="10" fill="#334155" />
           <line x1="0" y1="0" x2="0" y2="10" stroke="#475569" strokeWidth="4" />
@@ -59,12 +55,12 @@ export const StoreMapSvg: React.FC<StoreMapSvgProps> = ({
 
       {/* extérieur + sol */}
       <rect width={STORE_W} height={STORE_H} fill="#05070d" />
-      <polygon points={STORE_FLOOR_POLYGON} fill="url(#floorGrid)" />
+      <polygon points={STORE_FLOOR_POLYGON} fill="#0f1623" />
 
       {/* murs */}
       <g>
         {STORE_WALLS.map((w, i) => (
-          <rect key={i} x={w.x} y={w.y} width={w.w} height={w.h} fill="url(#wallHatch)" stroke="#64748b" strokeWidth="1.5" />
+          <rect key={i} x={w.x} y={w.y} width={w.w} height={w.h} fill="#475569" stroke="#94a3b8" strokeWidth="1" />
         ))}
       </g>
 
@@ -109,18 +105,18 @@ export const StoreMapSvg: React.FC<StoreMapSvgProps> = ({
         const vertical = aisle.height > aisle.width * 1.25;
         const cx = aisle.x + aisle.width / 2;
         const cy = aisle.y + aisle.height / 2;
-        const label = `${aisle.emoji} ${aisle.shortLabel}`;
+        const label = aisle.shortLabel;
         const room = (vertical ? aisle.height : aisle.width) - 14;
         const crossRoom = (vertical ? aisle.width : aisle.height) - 6;
-        const fontSize = Math.min(24, room / (label.length * 0.62), crossRoom * 0.7);
-        const showText = fontSize >= 12.5;
+        const fontSize = Math.min(26, room / (label.length * 0.66), crossRoom * 0.62);
+        const showText = fontSize >= 8;
 
         return (
           <g
             key={aisle.id}
             onClick={onSelect ? () => onSelect(aisle.id) : undefined}
             className={onSelect ? 'cursor-pointer' : undefined}
-            opacity={dimmed && !isHit ? 0.38 : 1}
+            opacity={dimmed && !isHit ? 0.72 : 1}
           >
             {(isSelected || isHit || isCurrent) && (
               <rect
@@ -142,9 +138,9 @@ export const StoreMapSvg: React.FC<StoreMapSvgProps> = ({
               height={aisle.height}
               rx={7}
               fill={aisle.accent}
-              fillOpacity={dimmed ? 0.07 : done ? 0.12 : 0.3}
+              fillOpacity={dimmed ? 0.16 : done ? 0.12 : 0.34}
               stroke={aisle.accent}
-              strokeOpacity={dimmed ? 0.4 : 0.95}
+              strokeOpacity={dimmed ? 0.6 : 0.95}
               strokeWidth="2"
             />
             {showText ? (
@@ -152,12 +148,13 @@ export const StoreMapSvg: React.FC<StoreMapSvgProps> = ({
                 x={cx}
                 y={cy}
                 transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined}
-                fill={dimmed ? '#64748b' : '#f8fafc'}
+                fill={dimmed ? '#94a3b8' : '#f8fafc'}
                 fontSize={fontSize}
                 fontWeight="700"
                 textAnchor="middle"
                 dominantBaseline="central"
                 pointerEvents="none"
+                style={{ paintOrder: 'stroke', stroke: '#0b1019', strokeWidth: 3, strokeLinejoin: 'round' }}
               >
                 {label}
               </text>
