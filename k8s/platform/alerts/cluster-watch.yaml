@@ -84,9 +84,13 @@ spec:
                     if [ -z "${BOT_TOKEN:-}" ] || [ -z "${CHAT_ID:-}" ]; then
                       echo "[telegram non configuré] $1"; return 0
                     fi
-                    curl -s -m 15 "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-                      --data-urlencode "chat_id=${CHAT_ID}" --data-urlencode "text=$1" >/dev/null \
-                      || echo "envoi Telegram échoué"
+                    resp=$(curl -s -m 15 "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+                      --data-urlencode "chat_id=${CHAT_ID}" --data-urlencode "text=$1")
+                    if echo "$resp" | jq -e '.ok == true' >/dev/null 2>&1; then
+                      echo "Telegram : message envoyé"
+                    else
+                      echo "Telegram : ÉCHEC -> $(echo "$resp" | jq -r '.description // "pas de réponse"' 2>/dev/null)"
+                    fi
                   }
 
                   force=${TEST_FORCE:-0}
