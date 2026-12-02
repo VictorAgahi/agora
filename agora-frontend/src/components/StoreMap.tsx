@@ -23,9 +23,13 @@ import {
   STORE_AISLES,
   StoreAisle,
   computeOptimizedRoute,
+  computeRoutePath,
+  detectAisle,
   OptimizedRouteStep,
   learnItemAisle,
 } from '../utils/storeMapData';
+import { roundedPath } from '../data/routing';
+import { normalize } from '../data/dictionary';
 import { triggerHaptic, playPopSound } from '../utils/feedback';
 
 interface StoreMapProps {
@@ -86,33 +90,8 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
     return selectedStep?.aisle || null;
   }, [selectedAisleId, selectedStep]);
 
-  // Calculate SVG polyline path connecting the active waypoints in optimal order
-  const pathD = useMemo(() => {
-    if (routeSteps.length === 0) return '';
-
-    // Start at entrance (x: 600, y: 905)
-    const points: { x: number; y: number }[] = [{ x: 600, y: 905 }];
-
-    for (const s of routeSteps) {
-      points.push(s.aisle.waypoint);
-    }
-
-    // End at checkouts (x: 310, y: 905)
-    points.push({ x: 310, y: 905 });
-
-    // Build smooth quadratic bezier curve through waypoints
-    let d = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 1; i < points.length; i++) {
-      const prev = points[i - 1];
-      const curr = points[i];
-      const midX = (prev.x + curr.x) / 2;
-      const midY = (prev.y + curr.y) / 2;
-      d += ` Q ${prev.x} ${prev.y}, ${midX} ${midY}`;
-    }
-    const last = points[points.length - 1];
-    d += ` L ${last.x} ${last.y}`;
-    return d;
-  }, [routeSteps]);
+  // Tracé réel entrée → rayons → caisses, calculé dans les allées (jamais à travers les gondoles)
+  const pathD = useMemo(() => roundedPath(computeRoutePath(routeSteps)), [routeSteps]);
 
   const totalSteps = routeSteps.length;
   const completedSteps = routeSteps.filter((s) => s.allCompleted).length;
@@ -206,14 +185,14 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
   // Filtered aisles based on search
   const searchedAisleIds = useMemo(() => {
     if (!searchQuery.trim()) return null;
-    const q = searchQuery.toLowerCase().trim();
+    const q = normalize(searchQuery);
     const matches = new Set<string>();
     for (const a of STORE_AISLES) {
       if (
-        a.name.toLowerCase().includes(q) ||
-        a.shortLabel.toLowerCase().includes(q) ||
-        a.category.toLowerCase().includes(q) ||
-        a.keywords.some((k) => k.includes(q))
+        normalize(a.name).includes(q) ||
+        normalize(a.shortLabel).includes(q) ||
+        normalize(a.category).includes(q) ||
+        a.keywords.some((k) => normalize(k).includes(q))
       ) {
         matches.add(a.id);
       }
@@ -310,9 +289,9 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
             <div className="p-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shrink-0">
               <MapPin className="w-3.5 h-3.5" />
             </div>
-            <span className="text-xs font-bold text-zinc-100 truncate">Plan Supermarché 2D</span>
+            <span className="text-xs font-bold text-zinc-100 truncate">Plan du magasin</span>
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono shrink-0 hidden xs:inline">
-              Plan d’Architecte CAD
+              Plan type
             </span>
           </div>
 
@@ -432,123 +411,15 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
 
           <svg
             viewBox={computedViewBox}
-            className="w-full h-full block drop-shadow-2xl select-none"
+            className="w-full h-full block select-none"
             preserveAspectRatio="xMidYMid meet"
           >
             <defs>
-              {/* Floor Architectural Grid Pattern */}
-              <pattern id="storeTileGrid" width="25" height="25" patternUnits="userSpaceOnUse">
-                <rect width="25" height="25" fill="#090d16" />
-                <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#131c2e" strokeWidth="0.75" />
+              <pattern id="floorGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#111a2b" strokeWidth="0.7" />
               </pattern>
-
-              {/* Department Ambient Lighting Glows */}
-              <radialGradient id="glowPrimeur" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#10b981" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
-              </radialGradient>
-
-              <radialGradient id="glowBoulangerie" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.20" />
-                <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
-              </radialGradient>
-
-              <radialGradient id="glowBoucherie" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#f43f5e" stopOpacity="0" />
-              </radialGradient>
-
-              <radialGradient id="glowSurgeles" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#06b6d4" stopOpacity="0" />
-              </radialGradient>
-
-              <radialGradient id="glowFrais" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#ec4899" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#ec4899" stopOpacity="0" />
-              </radialGradient>
-
-              <radialGradient id="glowEpicerie" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.14" />
-                <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
-              </radialGradient>
-
-              {/* Retail Architecture Department Shelf Gradients */}
-              <linearGradient id="shelfEmerald" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#34d399" />
-                <stop offset="35%" stopColor="#059669" />
-                <stop offset="100%" stopColor="#064e3b" />
-              </linearGradient>
-
-              <linearGradient id="shelfAmber" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#fbbf24" />
-                <stop offset="35%" stopColor="#d97706" />
-                <stop offset="100%" stopColor="#78350f" />
-              </linearGradient>
-
-              <linearGradient id="shelfRed" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#fb7185" />
-                <stop offset="35%" stopColor="#e11d48" />
-                <stop offset="100%" stopColor="#881337" />
-              </linearGradient>
-
-              <linearGradient id="shelfPink" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#f472b6" />
-                <stop offset="35%" stopColor="#db2777" />
-                <stop offset="100%" stopColor="#831843" />
-              </linearGradient>
-
-              <linearGradient id="shelfCyan" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#67e8f9" />
-                <stop offset="35%" stopColor="#0891b2" />
-                <stop offset="100%" stopColor="#164e63" />
-              </linearGradient>
-
-              <linearGradient id="shelfBlue" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#93c5fd" />
-                <stop offset="35%" stopColor="#2563eb" />
-                <stop offset="100%" stopColor="#1e3a8a" />
-              </linearGradient>
-
-              <linearGradient id="shelfPurple" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#c084fc" />
-                <stop offset="35%" stopColor="#9333ea" />
-                <stop offset="100%" stopColor="#581c87" />
-              </linearGradient>
-
-              <linearGradient id="shelfOrange" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#fdba74" />
-                <stop offset="35%" stopColor="#ea580c" />
-                <stop offset="100%" stopColor="#7c2d12" />
-              </linearGradient>
-
-              <linearGradient id="shelfYellow" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#fef08a" />
-                <stop offset="35%" stopColor="#ca8a04" />
-                <stop offset="100%" stopColor="#713f12" />
-              </linearGradient>
-
-              {/* Blueprint gradient for non-active aisles in guided mode */}
-              <linearGradient id="shelfMuted" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#1e293b" />
-                <stop offset="100%" stopColor="#0f172a" />
-              </linearGradient>
-
-              {/* Advanced Shelf Shadows */}
-              <filter id="shelfShadow" x="-10%" y="-10%" width="120%" height="125%">
-                <feDropShadow dx="0" dy="4" stdDeviation="3.5" floodColor="#000000" floodOpacity="0.6" />
-              </filter>
-
-              <filter id="cartGlow" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="8" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-
-              <filter id="pathNeonGlow" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="7" result="blur" />
+              <filter id="routeGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="5" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
                   <feMergeNode in="SourceGraphic" />
@@ -556,263 +427,35 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
               </filter>
             </defs>
 
-            {/* 1. Base Architectural Floor with Fine Terrazzo Grid */}
-            <rect width="1000" height="1000" fill="url(#storeTileGrid)" rx="20" />
+            {/* Sol + murs */}
+            <rect width="1000" height="1000" fill="#070a12" />
+            <rect x="30" y="30" width="940" height="930" rx="14" fill="url(#floorGrid)" stroke="#334155" strokeWidth="3" />
 
-            {/* 2. Department Ambient Lighting Radiance Underlay */}
-            <circle cx="270" cy="625" r="160" fill="url(#glowPrimeur)" pointerEvents="none" />
-            <circle cx="560" cy="735" r="140" fill="url(#glowBoulangerie)" pointerEvents="none" />
-            <circle cx="555" cy="150" r="170" fill="url(#glowSurgeles)" pointerEvents="none" />
-            <circle cx="540" cy="400" r="160" fill="url(#glowBoucherie)" pointerEvents="none" />
-            <circle cx="250" cy="300" r="180" fill="url(#glowFrais)" pointerEvents="none" />
-            <circle cx="830" cy="450" r="240" fill="url(#glowEpicerie)" pointerEvents="none" />
-
-            {/* 3. Outer Master Architectural Wall Perimeter */}
-            <rect
-              x="30"
-              y="30"
-              width="940"
-              height="930"
-              rx="18"
-              fill="none"
-              stroke="#334155"
-              strokeWidth="4"
-              opacity="0.8"
-            />
-
-            {/* Internal Architectural Zone Dividers */}
-            <g stroke="#1e293b" strokeWidth="2" strokeDasharray="6 6" fill="none" opacity="0.6">
-              {/* Divider between grocery and fresh center */}
-              <line x1="695" y1="40" x2="695" y2="850" />
-              {/* Divider between entrance and north departments */}
-              <line x1="40" y1="860" x2="960" y2="860" />
-            </g>
-
-            {/* 4. Architectural Floor Zone Typography */}
-            <g
-              fill="#334155"
-              fontSize="11"
-              fontWeight="900"
-              letterSpacing="3"
-              textAnchor="middle"
-              className="pointer-events-none select-none opacity-40 font-mono"
-            >
-              <text x="270" y="740">HALL PRIMEURS</text>
-              <text x="560" y="815">FOURNIL ARTISANAL</text>
-              <text x="830" y="685">GRANDES ALLÉES ÉPICERIE</text>
-              <text x="830" y="45">ESPACE SOIN & HYGIÈNE</text>
-              <text x="555" y="45">PÔLE GRAND FROID</text>
-              <text x="540" y="295">BOUCHERIE & VOLAILLES</text>
-              <text x="270" y="265">CRÈMERIE & TRAITEUR</text>
-            </g>
-
-            {/* 5. Directional Circulation Floor Arrows */}
-            <g fill="#334155" opacity="0.3" className="pointer-events-none font-bold text-center">
-              <text x="680" y="590" fontSize="18">↑</text>
-              <text x="680" y="380" fontSize="18">↑</text>
-              <text x="415" y="275" fontSize="18">←</text>
-              <text x="415" y="630" fontSize="18">↓</text>
-            </g>
-
-            {/* 6. Grand Mur Réfrigéré Yaourts (West Wall Architectural Fixture) */}
-            {(() => {
-              const aisle = STORE_AISLES.find((a) => a.id === 'yaourts')!;
-              const step = stepByAisleId.get('yaourts');
-              const hasItems = !!step && step.items.length > 0;
-              const isSelected = selectedAisle?.id === 'yaourts';
-              const isDimmed = viewMode === 'guided' && !hasItems;
-              const isSearched = searchedAisleIds ? searchedAisleIds.has('yaourts') : false;
-
-              return (
-                <g
-                  key="yaourts-wall"
-                  onClick={() => {
-                    triggerHaptic(20);
-                    setSelectedAisleId('yaourts');
-                  }}
-                  className="cursor-pointer transition-all duration-200"
-                  opacity={isDimmed ? 0.35 : 1}
-                >
-                  {(isSelected || isSearched) && (
-                    <rect
-                      x={aisle.x - 5}
-                      y={aisle.y - 5}
-                      width={aisle.width + 10}
-                      height={aisle.height + 10}
-                      rx={14}
-                      fill="none"
-                      stroke="#10b981"
-                      strokeWidth="3.5"
-                      className="animate-pulse"
-                    />
-                  )}
-                  {/* Main Refrigerated Wall Body */}
-                  <rect
-                    x={aisle.x}
-                    y={aisle.y}
-                    width={aisle.width}
-                    height={aisle.height}
-                    rx={10}
-                    fill={isDimmed ? 'url(#shelfMuted)' : 'url(#shelfPink)'}
-                    stroke={isSelected ? '#10b981' : isDimmed ? '#1e293b' : aisle.accent}
-                    strokeWidth={isSelected ? 2.5 : 1.5}
-                    filter="url(#shelfShadow)"
-                  />
-                  {/* Glass Door Sections (6 door panels) */}
-                  {[0, 1, 2, 3, 4, 5].map((idx) => {
-                    const doorY = aisle.y + idx * (aisle.height / 6);
-                    return (
-                      <g key={idx} opacity={isDimmed ? 0.2 : 0.6} pointerEvents="none">
-                        <line
-                          x1={aisle.x + 4}
-                          y1={doorY}
-                          x2={aisle.x + aisle.width - 4}
-                          y2={doorY}
-                          stroke="#ffffff"
-                          strokeWidth="1.5"
-                        />
-                        {/* Door handle */}
-                        <line
-                          x1={aisle.x + aisle.width - 6}
-                          y1={doorY + 25}
-                          x2={aisle.x + aisle.width - 6}
-                          y2={doorY + 85}
-                          stroke="#ffffff"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                        />
-                      </g>
-                    );
-                  })}
-                  {/* Vertical Rotated Text */}
-                  <text
-                    x={aisle.x + aisle.width / 2}
-                    y={aisle.y + aisle.height / 2}
-                    fill="#ffffff"
-                    fontSize="11"
-                    fontWeight="900"
-                    textAnchor="middle"
-                    transform={`rotate(-90, ${aisle.x + aisle.width / 2}, ${aisle.y + aisle.height / 2})`}
-                    className="pointer-events-none select-none drop-shadow tracking-wider"
-                  >
-                    🍓 GRAND MUR DES YAOURTS & CRÈMERIE
-                  </text>
-
-                  {/* Item Step Badge */}
-                  {hasItems && (
-                    <g transform={`translate(${aisle.waypoint.x}, ${aisle.waypoint.y})`}>
-                      <circle r="14" fill="#090d16" stroke="#10b981" strokeWidth="2.5" />
-                      <text y="4" fill="#34d399" fontSize="11" fontWeight="900" textAnchor="middle">
-                        {step.stepNumber}
-                      </text>
-                    </g>
-                  )}
-                </g>
-              );
-            })()}
-
-            {/* 7. South Entrance & Checkouts Section */}
-            <g id="south-gate-and-checkouts">
-              {/* Entrance Gate */}
-              <rect
-                x="510"
-                y="880"
-                width="180"
-                height="48"
-                rx="8"
-                fill="url(#shelfBlue)"
-                stroke="#1d4ed8"
-                strokeWidth="1.5"
-                filter="url(#shelfShadow)"
-              />
-              <text
-                x="600"
-                y="910"
-                fill="#ffffff"
-                fontSize="11"
-                fontWeight="900"
-                textAnchor="middle"
-                className="pointer-events-none tracking-wider"
-              >
-                🚪 ENTRÉE PRINCIPALE
+            {/* Entrée */}
+            <g pointerEvents="none">
+              <rect x="640" y="954" width="120" height="12" rx="3" fill="#3b82f6" />
+              <text x="700" y="944" fill="#60a5fa" fontSize="11" fontWeight="800" textAnchor="middle" letterSpacing="1.5">
+                ▲ ENTRÉE
               </text>
-
-              {/* Symmetrical Checkout Registers */}
-              {(() => {
-                const aisle = STORE_AISLES.find((a) => a.id === 'caisses')!;
-                const isSelected = selectedAisle?.id === 'caisses';
-                return (
-                  <g
-                    onClick={() => {
-                      triggerHaptic(20);
-                      setSelectedAisleId('caisses');
-                    }}
-                    className="cursor-pointer"
-                  >
-                    <rect
-                      x={aisle.x}
-                      y={aisle.y}
-                      width={aisle.width}
-                      height={aisle.height}
-                      rx={8}
-                      fill="#0f172a"
-                      stroke={isSelected ? '#10b981' : '#334155'}
-                      strokeWidth={isSelected ? 2.5 : 1.5}
-                      filter="url(#shelfShadow)"
-                    />
-                    {/* 4 Checkout Counters */}
-                    {[0, 1, 2, 3].map((idx) => {
-                      const cx = aisle.x + 20 + idx * 75;
-                      return (
-                        <g key={idx} pointerEvents="none">
-                          <rect x={cx} y={aisle.y + 8} width="55" height="32" rx="4" fill="#1e293b" />
-                          <circle cx={cx + 10} cy={aisle.y + 24} r="3" fill="#22c55e" />
-                          <line x1={cx + 20} y1={aisle.y + 14} x2={cx + 50} y2={aisle.y + 14} stroke="#334155" strokeWidth="1.5" />
-                          <line x1={cx + 20} y1={aisle.y + 24} x2={cx + 50} y2={aisle.y + 24} stroke="#334155" strokeWidth="1.5" />
-                          <line x1={cx + 20} y1={aisle.y + 34} x2={cx + 50} y2={aisle.y + 34} stroke="#334155" strokeWidth="1.5" />
-                        </g>
-                      );
-                    })}
-                    <text
-                      x={aisle.x + aisle.width / 2}
-                      y={aisle.y - 8}
-                      fill="#f472b6"
-                      fontSize="10"
-                      fontWeight="900"
-                      textAnchor="middle"
-                      className="pointer-events-none drop-shadow"
-                    >
-                      💳 LIGNE DE CAISSES & SORTIE
-                    </text>
-                  </g>
-                );
-              })()}
             </g>
 
-            {/* 8. Render All Symmetrically Aligned Store Gondolas */}
-            {STORE_AISLES.filter((a) => a.id !== 'caisses' && a.id !== 'yaourts').map((aisle) => {
+            {/* Rayons */}
+            {STORE_AISLES.map((aisle) => {
               const step = stepByAisleId.get(aisle.id);
               const hasItems = !!step && step.items.length > 0;
-              const isAllCompleted = hasItems && step.allCompleted;
+              const done = hasItems && step.allCompleted;
               const isSelected = selectedAisle?.id === aisle.id;
-              const isCurrent = currentStep?.aisle.id === aisle.id;
-              const isDimmed = viewMode === 'guided' && !hasItems;
+              const isCurrent = currentStep?.aisle.id === aisle.id && !done;
+              const isDimmed = viewMode === 'guided' && !hasItems && !isSelected;
               const isSearched = searchedAisleIds ? searchedAisleIds.has(aisle.id) : false;
-
-              // Assign rich gradient based on aisle colorType
-              let fillGradient = 'url(#shelfEmerald)';
-              if (aisle.colorType === 'amber') fillGradient = 'url(#shelfAmber)';
-              if (aisle.colorType === 'yellow') fillGradient = 'url(#shelfYellow)';
-              if (aisle.colorType === 'red') fillGradient = 'url(#shelfRed)';
-              if (aisle.colorType === 'pink') fillGradient = 'url(#shelfPink)';
-              if (aisle.colorType === 'cyan') fillGradient = 'url(#shelfCyan)';
-              if (aisle.colorType === 'blue') fillGradient = 'url(#shelfBlue)';
-              if (aisle.colorType === 'purple') fillGradient = 'url(#shelfPurple)';
-              if (aisle.colorType === 'orange') fillGradient = 'url(#shelfOrange)';
-              if (isDimmed) fillGradient = 'url(#shelfMuted)';
-
-              // Determine if this is a vertical aisle in the central section
-              const isVerticalGondola = aisle.height > aisle.width;
+              const vertical = aisle.height > aisle.width * 1.4;
+              const cx = aisle.x + aisle.width / 2;
+              const cy = aisle.y + aisle.height / 2;
+              const label = `${aisle.emoji} ${aisle.shortLabel}`;
+              const avail = (vertical ? aisle.height : aisle.width) - 12;
+              const fontSize = Math.min(13, avail / (label.length * 0.6));
+              const showText = fontSize >= 8.5;
+              const isCheckout = aisle.id === 'caisses';
 
               return (
                 <g
@@ -821,279 +464,152 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
                     triggerHaptic(20);
                     setSelectedAisleId(aisle.id);
                   }}
-                  className="cursor-pointer transition-all duration-200"
-                  opacity={isDimmed ? 0.35 : 1}
+                  className="cursor-pointer"
+                  opacity={isDimmed && !isSearched ? 0.4 : 1}
                 >
-                  {/* Selection / Search / Current Step Pulsing Halo */}
-                  {(isSelected || isSearched) && (
+                  {(isSelected || isSearched || isCurrent) && (
                     <rect
-                      x={aisle.x - 5}
-                      y={aisle.y - 5}
-                      width={aisle.width + 10}
-                      height={aisle.height + 10}
-                      rx={(aisle.rx || 8) + 4}
+                      x={aisle.x - 4}
+                      y={aisle.y - 4}
+                      width={aisle.width + 8}
+                      height={aisle.height + 8}
+                      rx={9}
                       fill="none"
-                      stroke="#10b981"
-                      strokeWidth="3.5"
-                      className="animate-pulse"
+                      stroke={isSelected ? '#ffffff' : '#34d399'}
+                      strokeWidth="2.5"
+                      className={isSelected ? '' : 'animate-pulse'}
                     />
                   )}
-
-                  {/* Main Shelf Body */}
                   <rect
                     x={aisle.x}
                     y={aisle.y}
                     width={aisle.width}
                     height={aisle.height}
-                    rx={aisle.rx || 8}
-                    fill={fillGradient}
-                    stroke={isSelected ? '#10b981' : isDimmed ? '#1e293b' : aisle.accent}
-                    strokeWidth={isSelected ? 2.5 : 1.5}
-                    filter="url(#shelfShadow)"
-                    className="transition-all duration-200 hover:brightness-110"
-                  />
-
-                  {/* Shelf Top Bevel Highlight Line */}
-                  <line
-                    x1={aisle.x + (aisle.rx || 6)}
-                    y1={aisle.y + 2}
-                    x2={aisle.x + aisle.width - (aisle.rx || 6)}
-                    y2={aisle.y + 2}
-                    stroke="#ffffff"
+                    rx={6}
+                    fill={aisle.accent}
+                    fillOpacity={isDimmed ? 0.06 : done ? 0.1 : 0.26}
+                    stroke={aisle.accent}
+                    strokeOpacity={isDimmed ? 0.35 : 0.9}
                     strokeWidth="1.5"
-                    strokeLinecap="round"
-                    opacity={isDimmed ? 0.2 : 0.5}
-                    pointerEvents="none"
                   />
 
-                  {/* 1. Surgelés Architectural Freezer Bank */}
-                  {aisle.id === 'surgeles' && !isDimmed && (
-                    <g opacity="0.8" className="pointer-events-none">
-                      {/* Center Service Divider */}
-                      <line
-                        x1={aisle.x + aisle.width / 2}
-                        y1={aisle.y + 10}
-                        x2={aisle.x + aisle.width / 2}
-                        y2={aisle.y + aisle.height - 10}
-                        stroke="#0e7490"
-                        strokeWidth="3"
-                      />
-                      {/* Left & Right Glass Sliding Lids */}
+                  {/* modules de gondole */}
+                  {!isCheckout && (
+                    <g stroke={aisle.accent} strokeOpacity="0.22" strokeWidth="1" pointerEvents="none">
+                      {vertical
+                        ? Array.from({ length: Math.max(0, Math.floor(aisle.height / 50) - 1) }, (_, i) => (
+                            <line
+                              key={i}
+                              x1={aisle.x + 4}
+                              x2={aisle.x + aisle.width - 4}
+                              y1={aisle.y + (i + 1) * (aisle.height / Math.floor(aisle.height / 50))}
+                              y2={aisle.y + (i + 1) * (aisle.height / Math.floor(aisle.height / 50))}
+                            />
+                          ))
+                        : Array.from({ length: Math.max(0, Math.floor(aisle.width / 50) - 1) }, (_, i) => (
+                            <line
+                              key={i}
+                              y1={aisle.y + 4}
+                              y2={aisle.y + aisle.height - 4}
+                              x1={aisle.x + (i + 1) * (aisle.width / Math.floor(aisle.width / 50))}
+                              x2={aisle.x + (i + 1) * (aisle.width / Math.floor(aisle.width / 50))}
+                            />
+                          ))}
+                    </g>
+                  )}
+
+                  {/* lignes de caisses */}
+                  {isCheckout &&
+                    Array.from({ length: 6 }, (_, i) => (
                       <rect
-                        x={aisle.x + 10}
-                        y={aisle.y + 12}
-                        width={aisle.width / 2 - 18}
-                        height={aisle.height - 24}
-                        rx="6"
-                        fill="none"
-                        stroke="#e0f2fe"
-                        strokeWidth="1.5"
-                        strokeDasharray="8 6"
+                        key={i}
+                        x={aisle.x + 14 + i * 60}
+                        y={aisle.y + 8}
+                        width="44"
+                        height="14"
+                        rx="3"
+                        fill="#0f172a"
+                        stroke="#475569"
+                        pointerEvents="none"
                       />
-                      <rect
-                        x={aisle.x + aisle.width / 2 + 8}
-                        y={aisle.y + 12}
-                        width={aisle.width / 2 - 18}
-                        height={aisle.height - 24}
-                        rx="6"
-                        fill="none"
-                        stroke="#e0f2fe"
-                        strokeWidth="1.5"
-                        strokeDasharray="8 6"
-                      />
-                      <text x={aisle.x + aisle.width / 4} y={aisle.y + 40} fontSize="14" textAnchor="middle">
-                        ❄️
-                      </text>
-                      <text x={aisle.x + (3 * aisle.width) / 4} y={aisle.y + 40} fontSize="14" textAnchor="middle">
-                        🍦
-                      </text>
-                    </g>
-                  )}
+                    ))}
 
-                  {/* 2. Fruits & Légumes 4-Quadrant Market Tables */}
-                  {aisle.id === 'fruits-legumes' && !isDimmed && (
-                    <g opacity="0.6" className="pointer-events-none">
-                      {/* 4 Quadrants */}
-                      <rect x={aisle.x + 8} y={aisle.y + 8} width={aisle.width / 2 - 12} height={aisle.height / 2 - 12} rx="6" fill="#064e3b" />
-                      <rect x={aisle.x + aisle.width / 2 + 4} y={aisle.y + 8} width={aisle.width / 2 - 12} height={aisle.height / 2 - 12} rx="6" fill="#064e3b" />
-                      <rect x={aisle.x + 8} y={aisle.y + aisle.height / 2 + 4} width={aisle.width / 2 - 12} height={aisle.height / 2 - 12} rx="6" fill="#064e3b" />
-                      <rect x={aisle.x + aisle.width / 2 + 4} y={aisle.y + aisle.height / 2 + 4} width={aisle.width / 2 - 12} height={aisle.height / 2 - 12} rx="6" fill="#064e3b" />
-                      <text x={aisle.x + 35} y={aisle.y + 45} fontSize="15">🍎</text>
-                      <text x={aisle.x + aisle.width - 40} y={aisle.y + 45} fontSize="15">🥦</text>
-                      <text x={aisle.x + 35} y={aisle.y + aisle.height - 35} fontSize="15">🥕</text>
-                      <text x={aisle.x + aisle.width - 40} y={aisle.y + aisle.height - 35} fontSize="15">🥑</text>
-                    </g>
-                  )}
-
-                  {/* 3. Boulangerie Wood Slats */}
-                  {aisle.id === 'boulangerie-fraiche' && !isDimmed && (
-                    <g opacity="0.45" className="pointer-events-none">
-                      <line x1={aisle.x + 12} y1={aisle.y + 35} x2={aisle.x + aisle.width - 12} y2={aisle.y + 35} stroke="#78350f" strokeWidth="2" />
-                      <line x1={aisle.x + 12} y1={aisle.y + aisle.height - 35} x2={aisle.x + aisle.width - 12} y2={aisle.y + aisle.height - 35} stroke="#78350f" strokeWidth="2" />
-                      <text x={aisle.x + 30} y={aisle.y + 35} fontSize="14">🥖</text>
-                      <text x={aisle.x + aisle.width - 30} y={aisle.y + 35} fontSize="14">🥐</text>
-                    </g>
-                  )}
-
-                  {/* 4. Horizontal Gondola Divider End-Caps on East Wall */}
-                  {aisle.width >= 200 && aisle.height <= 50 && !isDimmed && (
-                    <g stroke="#ffffff" strokeWidth="1" opacity="0.3" pointerEvents="none">
-                      <line x1={aisle.x + 50} y1={aisle.y + 4} x2={aisle.x + 50} y2={aisle.y + aisle.height - 4} />
-                      <line x1={aisle.x + 120} y1={aisle.y + 4} x2={aisle.x + 120} y2={aisle.y + aisle.height - 4} />
-                      <line x1={aisle.x + 190} y1={aisle.y + 4} x2={aisle.x + 190} y2={aisle.y + aisle.height - 4} />
-                    </g>
-                  )}
-
-                  {/* Shelf Label & Emoji */}
-                  {isVerticalGondola ? (
-                    // Vertical Shelf Label
-                    <g className="pointer-events-none select-none">
-                      <text
-                        x={aisle.x + aisle.width / 2}
-                        y={aisle.y + 24}
-                        fontSize="15"
-                        textAnchor="middle"
-                      >
-                        {aisle.emoji}
-                      </text>
-                      <text
-                        x={aisle.x + aisle.width / 2}
-                        y={aisle.y + aisle.height / 2 + 10}
-                        fill="#ffffff"
-                        fontSize="9.5"
-                        fontWeight="800"
-                        textAnchor="middle"
-                        transform={`rotate(-90, ${aisle.x + aisle.width / 2}, ${aisle.y + aisle.height / 2 + 10})`}
-                        className="truncate drop-shadow tracking-tight"
-                      >
-                        {aisle.shortLabel}
-                      </text>
-                    </g>
-                  ) : (
-                    // Horizontal Shelf Label
+                  {/* étiquette */}
+                  {showText && (
                     <text
-                      x={aisle.x + aisle.width / 2}
-                      y={aisle.y + aisle.height / 2 + 4}
-                      fill="#ffffff"
-                      fontSize={aisle.height < 36 ? '9.5' : '10.5'}
-                      fontWeight="800"
+                      x={cx}
+                      y={isCheckout ? aisle.y + aisle.height - 12 : cy}
+                      transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined}
+                      fill={isDimmed ? '#64748b' : '#f1f5f9'}
+                      fontSize={fontSize}
+                      fontWeight="700"
                       textAnchor="middle"
-                      className="pointer-events-none truncate select-none drop-shadow"
+                      dominantBaseline="central"
+                      pointerEvents="none"
                     >
-                      {aisle.emoji} {aisle.shortLabel}
+                      {label}
                     </text>
                   )}
-
-                  {/* Item Step Badge */}
-                  {hasItems && (
-                    <g transform={`translate(${aisle.waypoint.x}, ${aisle.waypoint.y})`}>
-                      {isAllCompleted ? (
-                        <g>
-                          <circle r="14" fill="#10b981" stroke="#090d16" strokeWidth="2.5" />
-                          <path
-                            d="M -5 0 L -1 4 L 6 -3"
-                            fill="none"
-                            stroke="#ffffff"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </g>
-                      ) : (
-                        <g>
-                          {/* Pulsing ring for active step */}
-                          {isCurrent && (
-                            <circle
-                              r="20"
-                              fill="none"
-                              stroke="#10b981"
-                              strokeWidth="2.5"
-                              opacity="0.8"
-                              className="animate-ping"
-                            />
-                          )}
-                          <circle
-                            r="15"
-                            fill="#090d16"
-                            stroke={isCurrent ? '#34d399' : '#10b981'}
-                            strokeWidth="3"
-                          />
-                          {/* Step number badge */}
-                          <text
-                            y="4"
-                            fill="#34d399"
-                            fontSize="11"
-                            fontWeight="900"
-                            textAnchor="middle"
-                          >
-                            {step.stepNumber}
-                          </text>
-                          {/* Pending items count badge */}
-                          <g transform="translate(12, -10)">
-                            <circle r="8" fill="#ef4444" />
-                            <text
-                              y="3"
-                              fill="#ffffff"
-                              fontSize="9"
-                              fontWeight="bold"
-                              textAnchor="middle"
-                            >
-                              {step.items.filter((i) => !i.completed).length}
-                            </text>
-                          </g>
-                        </g>
-                      )}
-                    </g>
+                  {!showText && (
+                    <text x={cx} y={cy} fontSize="14" textAnchor="middle" dominantBaseline="central" pointerEvents="none">
+                      {aisle.emoji}
+                    </text>
                   )}
                 </g>
               );
             })}
 
-            {/* 9. Animated Glowing Shopper Trajectory & Caddie */}
+            {/* Tracé dans les allées */}
             {pathD && (
               <g pointerEvents="none">
-                {/* Background Neon Glow */}
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke="#059669"
-                  strokeWidth="8"
-                  opacity="0.35"
-                  filter="url(#pathNeonGlow)"
-                />
-                {/* Core Animated Dash Line */}
+                <path d={pathD} fill="none" stroke="#059669" strokeWidth="9" opacity="0.35" strokeLinejoin="round" strokeLinecap="round" filter="url(#routeGlow)" />
                 <path
                   d={pathD}
                   fill="none"
                   stroke="#34d399"
-                  strokeWidth="4"
+                  strokeWidth="3.5"
                   strokeDasharray="12 10"
                   strokeLinecap="round"
+                  strokeLinejoin="round"
                   className="animate-route-flow"
                 />
+              </g>
+            )}
 
-                {/* Animated Shopping Cart (Caddie) at Current Active Step */}
-                {currentStep && (
-                  <g
-                    transform={`translate(${currentStep.aisle.waypoint.x}, ${currentStep.aisle.waypoint.y - 28})`}
-                    className="animate-bounce"
-                    filter="url(#cartGlow)"
-                  >
-                    <rect
-                      x="-15"
-                      y="-15"
-                      width="30"
-                      height="30"
-                      rx="10"
-                      fill="#10b981"
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
-                    <text x="0" y="5" fontSize="16" textAnchor="middle">
-                      🛒
-                    </text>
-                  </g>
-                )}
+            {/* Pastilles d'étapes (dans l'allée, devant le rayon) */}
+            {routeSteps.map((step) => {
+              const isCurrent = currentStep?.aisle.id === step.aisle.id && !step.allCompleted;
+              return (
+                <g
+                  key={step.aisle.id}
+                  transform={`translate(${step.aisle.waypoint.x}, ${step.aisle.waypoint.y})`}
+                  pointerEvents="none"
+                >
+                  {isCurrent && <circle r="19" fill="#10b981" opacity="0.3" className="animate-ping" />}
+                  <circle
+                    r="12"
+                    fill={step.allCompleted ? '#10b981' : '#090d16'}
+                    stroke={step.allCompleted ? '#a7f3d0' : '#34d399'}
+                    strokeWidth="2.2"
+                  />
+                  <text y="0.5" fill={step.allCompleted ? '#052e16' : '#6ee7b7'} fontSize="12" fontWeight="900" textAnchor="middle" dominantBaseline="central">
+                    {step.allCompleted ? '✓' : step.stepNumber}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Caddie sur l'étape en cours */}
+            {currentStep && !currentStep.allCompleted && (
+              <g
+                transform={`translate(${currentStep.aisle.waypoint.x}, ${currentStep.aisle.waypoint.y - 30})`}
+                className="animate-bounce"
+                pointerEvents="none"
+              >
+                <rect x="-14" y="-14" width="28" height="28" rx="9" fill="#10b981" stroke="#fff" strokeWidth="2" />
+                <text y="1" fontSize="15" textAnchor="middle" dominantBaseline="central">
+                  🛒
+                </text>
               </g>
             )}
           </svg>
@@ -1168,6 +684,9 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
                       >
                         {item.name}
                       </span>
+                      {!detectAisle(item).confident && (
+                        <span className="text-[10px] text-amber-400/90">Rayon à vérifier — appuie sur « Déplacer » si ce n'est pas le bon</span>
+                      )}
                     </div>
 
                     {item.quantity && (
@@ -1277,7 +796,7 @@ export const StoreMap: React.FC<StoreMapProps> = ({ items, onToggle }) => {
                       {aisle.name}
                     </div>
                     <div className="text-[10px] text-zinc-400 truncate">
-                      Rayon #{aisle.rank} • {aisle.category}
+                      {aisle.category}
                     </div>
                   </div>
                 </button>

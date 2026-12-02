@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Item } from '../types';
 import { triggerHaptic, playPopSound } from '../utils/feedback';
+import { syncServerLearnings } from '../utils/storeMapData';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -28,6 +29,7 @@ export function useShoppingList() {
   // Initial fetch and Realtime SSE connection
   useEffect(() => {
     fetchItems();
+    syncServerLearnings(); // rayons appris par Hermes / autres appareils
 
     const streamUrl = `${API_BASE}/api/stream`;
     const eventSource = new EventSource(streamUrl);
@@ -51,6 +53,9 @@ export function useShoppingList() {
     eventSource.addEventListener('items_added', handleRemoteChange);
     eventSource.addEventListener('items_updated', handleRemoteChange);
     eventSource.addEventListener('items_cleared', handleRemoteChange);
+    eventSource.addEventListener('aisle_learned', () => {
+      syncServerLearnings();
+    });
 
     return () => {
       eventSource.close();

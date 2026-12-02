@@ -66,7 +66,7 @@ export const AddItemForm: React.FC<AddItemFormProps> = ({ onAdd }) => {
           <div className="mt-2.5 pt-2.5 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-xs">
             <span className="flex items-center gap-1 text-zinc-400 font-medium pl-1 shrink-0">
               <Tag className="w-3.5 h-3.5" />
-              Rayon :
+              Catégorie :
             </span>
             <button
               type="button"
@@ -77,7 +77,7 @@ export const AddItemForm: React.FC<AddItemFormProps> = ({ onAdd }) => {
                   : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              Auto-détecté
+              Auto (recommandé)
             </button>
             {CATEGORIES.map((cat) => (
               <button

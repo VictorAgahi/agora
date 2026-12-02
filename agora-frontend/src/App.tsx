@@ -74,7 +74,7 @@ export function App() {
             }`}
           >
             <Map className="w-4 h-4" />
-            <span>Plan Magasin 2D</span>
+            <span>Plan du magasin</span>
             {pendingCount > 0 && (
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             )}
@@ -120,7 +120,7 @@ export function App() {
               <code className="text-emerald-300 bg-zinc-800/80 px-1 py-0.5 rounded font-mono text-[11px]">
                 add_shopping_items
               </code>
-              . Les articles se placent automatiquement sur le plan 2D !
+              . Les articles se placent automatiquement sur le plan du magasin, dans le bon rayon !
             </p>
           </div>
         </div>
