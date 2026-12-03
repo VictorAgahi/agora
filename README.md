@@ -21,7 +21,7 @@
 └──────────────────────────┘                  └────────────────────────────┬───────────────────────────┘
                                                                            │ SQLite (Zero-CGO WAL mode)
                                                                            ▼
-                                                             [ agora.db sur PVC K8s ]
+                                                             [ agora.db sur volume ]
 ```
 
 ### Points forts
@@ -29,7 +29,7 @@
 - **Serveur MCP SSE natif** : propulsé par `github.com/mark3labs/mcp-go`. Hermes peut invoquer les tools à distance via HTTP/SSE.
 - **Synchronisation temps-réel instantanée** : quand Hermes ou un humain ajoute un article, tous les smartphones connectés reçoivent la mise à jour via `/api/stream` (Server-Sent Events) sans recharger la page.
 - **Frontend mobile-first (PWA)** : Interface soignée type checklist, tactile, avec retour haptique (vibration mobile) et regroupement automatique par rayons (Fruits & Légumes, Produits Frais, Épicerie, etc.).
-- **GitOps K8s & ArgoCD** : aligné avec Traefik Ingress, cert-manager Cloudflare et le pipeline GitHub Actions GHCR.
+- **Images GHCR** : publiées par GitHub Actions, déployées avec Kamal (configuration gérée ailleurs).
 
 ---
 
@@ -76,7 +76,7 @@ L'API expose un serveur MCP conforme au standard Model Context Protocol sur :
 
 | Méthode | Route | Description |
 |---|---|---|
-| `GET` | `/healthz` | Probe de disponibilité K8s |
+| `GET` | `/healthz` | Probe de disponibilité |
 | `GET` | `/api/items` | Liste les articles (`?include_completed=true`) |
 | `POST` | `/api/items` | Ajoute un article `{ name, quantity?, category?, notes? }` |
 | `PATCH` | `/api/items/{id}/toggle` | Coche / décoche un article |
@@ -104,32 +104,9 @@ docker compose up --build
 
 ---
 
-## ☸️ Déploiement Kubernetes & ArgoCD
-
-1. **Créer le namespace & le secret MCP** :
-```bash
-kubectl create namespace agora-prod
-kubectl create secret generic agora-backend-secret \
-  --namespace agora-prod \
-  --from-literal=mcp-api-key="VOTRE_CLE_SECRETE_MCP"
-```
-
-2. **Ajouter l'Application ArgoCD** :
-Le manifest `k8s/argocd/agora-application.yaml` est prêt à être appliqué :
-```bash
-kubectl apply -f k8s/argocd/agora-application.yaml
-```
-
-ArgoCD synchronisera automatiquement les deux services :
-- `agora.cyrus-ag.com` (Frontend React PWA)
-- `api-agora.cyrus-ag.com` (API REST + MCP Server)
-
----
-
 ## 🔄 Pipeline CI/CD GitHub Actions
 
 Les workflows `.github/workflows/backend.yml` et `.github/workflows/frontend.yml` s'exécutent automatiquement à chaque push sur `main` :
 1. Tests unitaires et compilation de contrôle.
 2. Build et push des conteneurs multi-stage sur GitHub Container Registry (`ghcr.io/victoragahi/agora-*`).
-3. Mise à jour automatique du commit SHA dans les manifests `deployment.yaml` (`[skip ci]`).
-4. ArgoCD détecte la mise à jour et déploie sans intervention.
+3. Images taguées par SHA du commit (et `latest`), avec l'étiquette `service` exigée par Kamal. Le déploiement (Kamal) est géré ailleurs.

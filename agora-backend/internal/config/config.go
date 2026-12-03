@@ -29,7 +29,7 @@ func Load() *Config {
 		log.Println("WARNING: running with development MCP_API_KEY")
 	}
 
-	// Support DATA_DIR for PVC mounts in Kubernetes
+	// Support DATA_DIR for a persistent volume mounted by the container runtime
 	dbPath := os.Getenv("DB_PATH")
 	if dbPath == "" {
 		dataDir := os.Getenv("DATA_DIR")

@@ -1,6 +1,6 @@
 # Audit du projet Agora
 
-Audit fait par lecture du code (front, backend Go, CI/K8s). Le front n'a **pas pu être compilé ni lancé** pendant cet audit (pas de Node dans l'environnement) : la CI (`tsc -b && vite build`) fera foi.
+Audit fait par lecture du code (front, backend Go, CI et deploiement). Le front n'a **pas pu être compilé ni lancé** pendant cet audit (pas de Node dans l'environnement) : la CI (`tsc -b && vite build`) fera foi.
 
 ## 1. Pourquoi les articles étaient mal rangés (corrigé)
 
