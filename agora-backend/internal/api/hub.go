@@ -5,7 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 )
+
+// heartbeatInterval : un commentaire SSE est ecrit a cette periode pour que
+// Cloudflare (coupure apres environ 100 s sans octet) ne ferme pas le flux
+// /api/stream quand aucune modification n'est diffusee. EventSource ignore
+// les lignes de commentaire.
+var heartbeatInterval = 30 * time.Second
 
 type SSEHub struct {
 	mu      sync.RWMutex
@@ -76,11 +83,17 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "event: connected\ndata: {\"status\":\"connected\"}\n\n")
 	flusher.Flush()
 
+	heartbeat := time.NewTicker(heartbeatInterval)
+	defer heartbeat.Stop()
+
 	notify := r.Context().Done()
 	for {
 		select {
 		case <-notify:
 			return
+		case <-heartbeat.C:
+			fmt.Fprint(w, ": keepalive\n\n")
+			flusher.Flush()
 		case msg, ok := <-clientChan:
 			if !ok {
 				return
