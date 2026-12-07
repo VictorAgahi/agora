@@ -64,7 +64,19 @@ type Server struct {
 	sseServer *server.SSEServer
 }
 
+// keepAliveInterval est la periode des pings envoyes par le serveur sur le flux
+// SSE MCP. Cloudflare (tunnel devant api-agora) coupe une connexion proxifiee
+// apres environ 100 s sans aucun octet, alors que le client MCP de Hermes ne
+// pingue que toutes les 180 s : sans keepalive serveur, le flux /sse meurt
+// d'inactivite avant le ping du client ("keepalive failed: Connection closed").
+// 30 s laisse une large marge sous la coupure de 100 s.
+const keepAliveInterval = 30 * time.Second
+
 func NewServer(database *db.DB, hub *api.SSEHub) *Server {
+	return newServer(database, hub, keepAliveInterval)
+}
+
+func newServer(database *db.DB, hub *api.SSEHub, keepAlive time.Duration) *Server {
 	s := server.NewMCPServer(
 		"Agora Shopping List",
 		"1.0.0",
@@ -85,6 +97,9 @@ func NewServer(database *db.DB, hub *api.SSEHub) *Server {
 		server.WithSSEEndpoint("/sse"),
 		server.WithMessageEndpoint("/messages"),
 		server.WithSSEDisableLocalhostProtection(true),
+		// Envoie une requete JSON-RPC "ping" (event: message) a chaque
+		// intervalle ; le client y repond par un POST /messages.
+		server.WithKeepAliveInterval(keepAlive),
 		server.WithSSECORS(
 			server.WithCORSAllowedOrigins("*"),
 			server.WithCORSAllowedMethods("GET", "POST", "OPTIONS"),
