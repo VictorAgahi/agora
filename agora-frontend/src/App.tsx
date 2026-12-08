@@ -5,6 +5,7 @@ import { AddItemForm } from './components/AddItemForm';
 import { ItemList } from './components/ItemList';
 import { StoreMap } from './components/StoreMap';
 import { RecipeSwipe } from './components/RecipeSwipe';
+import { WakingBanner } from './components/WakingBanner';
 import { useRecipes } from './hooks/useRecipes';
 import { AlertCircle, Bot, Sparkles, List, Map, Flame } from 'lucide-react';
 
@@ -38,6 +39,8 @@ export function App() {
       />
 
       <main className="flex-1 max-w-2xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 space-y-4 min-w-0 overflow-x-hidden">
+        <WakingBanner />
+
         {error && (
           <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-red-950/40 border border-red-800/60 text-red-300 text-xs shadow-sm">
             <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />

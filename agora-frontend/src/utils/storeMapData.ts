@@ -2,6 +2,7 @@ import { Item } from '../types';
 import layoutRaw from '../data/store-layout.json';
 import { classifyName, containsSequence, termsForAisle, tokenize } from '../data/dictionary';
 import { createRouter, Point } from '../data/routing';
+import { apiFetch } from './api';
 
 export type StoreZone =
   | 'promo'
@@ -171,7 +172,6 @@ export function routeThrough(points: Point[]): Point[] {
 /* ------------------------------------------------------------------ */
 
 const LOCAL_STORAGE_LEARNED_KEY = 'agora_learned_aisles_v1';
-const API_BASE = import.meta.env.VITE_API_URL || '';
 
 export function getLocalLearnings(): Record<string, string> {
   if (typeof window === 'undefined') return {};
@@ -202,7 +202,7 @@ export async function learnItemAisle(itemName: string, aisleId: string): Promise
   window.dispatchEvent(new CustomEvent('agora:aisle_learned', { detail: { keyword: cleanName, aisleId } }));
 
   try {
-    await fetch(`${API_BASE}/api/learn-aisle`, {
+    await apiFetch('/api/learn-aisle', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ keyword: cleanName, aisle_id: aisleId }),
@@ -218,7 +218,7 @@ export async function learnItemAisle(itemName: string, aisleId: string): Promise
  */
 export async function syncServerLearnings(): Promise<void> {
   try {
-    const res = await fetch(`${API_BASE}/api/aisle-learnings`);
+    const res = await apiFetch('/api/aisle-learnings');
     if (!res.ok) return;
     const server: Record<string, string> = (await res.json()) || {};
     const local = getLocalLearnings();

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Recipe } from '../types';
 import { triggerHaptic, playPopSound } from '../utils/feedback';
-
-const API_BASE = import.meta.env.VITE_API_URL || '';
+import { API_BASE, apiFetch } from '../utils/api';
+import { openStream } from '../utils/stream';
 
 export function useRecipes() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -11,7 +11,7 @@ export function useRecipes() {
 
   const fetchRecipes = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/recipes?status=all`);
+      const res = await apiFetch('/api/recipes?status=all');
       if (!res.ok) throw new Error('Impossible de charger les recettes');
       setRecipes((await res.json()) || []);
       setError(null);
@@ -25,12 +25,11 @@ export function useRecipes() {
   // Chargement + temps réel : dès qu'Hermes ajoute des recettes, les cartes apparaissent
   useEffect(() => {
     fetchRecipes();
-    const es = new EventSource(`${API_BASE}/api/stream`);
     const refresh = () => fetchRecipes();
-    es.addEventListener('recipes_added', refresh);
-    es.addEventListener('recipe_updated', refresh);
-    es.addEventListener('recipe_deleted', refresh);
-    return () => es.close();
+    return openStream({
+      events: { recipes_added: refresh, recipe_updated: refresh, recipe_deleted: refresh },
+      onReconnect: refresh, // diffusions manquees pendant la coupure
+    });
   }, [fetchRecipes]);
 
   const swipe = useCallback(
@@ -42,7 +41,7 @@ export function useRecipes() {
       // optimiste : la carte disparaît tout de suite
       setRecipes((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
       try {
-        const res = await fetch(`${API_BASE}/api/recipes/${id}/swipe`, {
+        const res = await apiFetch(`/api/recipes/${id}/swipe`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ decision }),
@@ -60,7 +59,7 @@ export function useRecipes() {
     async (id: number) => {
       setRecipes((prev) => prev.filter((r) => r.id !== id));
       try {
-        await fetch(`${API_BASE}/api/recipes/${id}`, { method: 'DELETE' });
+        await apiFetch(`/api/recipes/${id}`, { method: 'DELETE' });
       } catch {
         fetchRecipes();
       }
@@ -70,7 +69,7 @@ export function useRecipes() {
 
   /** Ajoute les ingrédients à la liste de courses (ceux déjà présents sont ignorés). */
   const addToShoppingList = useCallback(async (id: number): Promise<{ added: number; skipped: number }> => {
-    const res = await fetch(`${API_BASE}/api/recipes/${id}/add-to-list`, { method: 'POST' });
+    const res = await apiFetch(`/api/recipes/${id}/add-to-list`, { method: 'POST' });
     if (!res.ok) throw new Error("Impossible d'ajouter les ingrédients");
     return res.json();
   }, []);

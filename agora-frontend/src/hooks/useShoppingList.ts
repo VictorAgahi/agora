@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { Item } from '../types';
 import { triggerHaptic, playPopSound } from '../utils/feedback';
 import { syncServerLearnings } from '../utils/storeMapData';
-
-const API_BASE = import.meta.env.VITE_API_URL || '';
+import { apiFetch } from '../utils/api';
+import { openStream } from '../utils/stream';
 
 export function useShoppingList() {
   const [items, setItems] = useState<Item[]>([]);
@@ -13,7 +13,7 @@ export function useShoppingList() {
 
   const fetchItems = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/items?include_completed=true`);
+      const res = await apiFetch('/api/items?include_completed=true');
       if (!res.ok) throw new Error('Erreur lors du chargement des articles');
       const data: Item[] = await res.json();
       setItems(data || []);
@@ -31,42 +31,42 @@ export function useShoppingList() {
     fetchItems();
     syncServerLearnings(); // rayons appris par Hermes / autres appareils
 
-    const streamUrl = `${API_BASE}/api/stream`;
-    const eventSource = new EventSource(streamUrl);
-
-    eventSource.onopen = () => {
-      setConnected(true);
-      setError(null);
-    };
-
-    eventSource.onerror = () => {
-      setConnected(false);
-    };
-
     const handleRemoteChange = () => {
       fetchItems();
     };
 
-    eventSource.addEventListener('item_added', handleRemoteChange);
-    eventSource.addEventListener('item_updated', handleRemoteChange);
-    eventSource.addEventListener('item_deleted', handleRemoteChange);
-    eventSource.addEventListener('items_added', handleRemoteChange);
-    eventSource.addEventListener('items_updated', handleRemoteChange);
-    eventSource.addEventListener('items_cleared', handleRemoteChange);
-    eventSource.addEventListener('aisle_learned', () => {
-      syncServerLearnings();
+    return openStream({
+      events: {
+        item_added: handleRemoteChange,
+        item_updated: handleRemoteChange,
+        item_deleted: handleRemoteChange,
+        items_added: handleRemoteChange,
+        items_updated: handleRemoteChange,
+        items_cleared: handleRemoteChange,
+        aisle_learned: () => {
+          syncServerLearnings();
+        },
+      },
+      onOpen: () => {
+        setConnected(true);
+        setError(null);
+      },
+      onDown: () => {
+        setConnected(false);
+      },
+      // Diffusions manquees pendant la coupure (VM endormie, reseau) : on recharge.
+      onReconnect: () => {
+        fetchItems();
+        syncServerLearnings();
+      },
     });
-
-    return () => {
-      eventSource.close();
-    };
   }, [fetchItems]);
 
   const addItem = async (name: string, quantity?: string, category?: string, notes?: string) => {
     triggerHaptic(25);
     playPopSound('tap');
     try {
-      const res = await fetch(`${API_BASE}/api/items`, {
+      const res = await apiFetch('/api/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, quantity, category, notes }),
@@ -92,7 +92,7 @@ export function useShoppingList() {
     );
 
     try {
-      const res = await fetch(`${API_BASE}/api/items/${id}/toggle`, {
+      const res = await apiFetch(`/api/items/${id}/toggle`, {
         method: 'PATCH',
       });
       if (!res.ok) throw new Error('Erreur mise à jour');
@@ -108,7 +108,7 @@ export function useShoppingList() {
     playPopSound('tap');
     setItems((prev) => prev.filter((it) => it.id !== id));
     try {
-      const res = await fetch(`${API_BASE}/api/items/${id}`, {
+      const res = await apiFetch(`/api/items/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Erreur suppression');
@@ -123,7 +123,7 @@ export function useShoppingList() {
     triggerHaptic(40);
     playPopSound('tap');
     try {
-      const res = await fetch(`${API_BASE}/api/items/clear-completed`, {
+      const res = await apiFetch('/api/items/clear-completed', {
         method: 'POST',
       });
       if (!res.ok) throw new Error('Erreur nettoyage');
